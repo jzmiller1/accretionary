@@ -55,6 +55,12 @@ scripts/check.sh                        # format, lints, tests, docs
 GENERATE_FIXTURES=true cargo test       # rewrite the stored systems after a deliberate change
 ```
 
+## Changing the science
+
+Every science change is a pull request of its own, so it can be reviewed. It names the source and its
+range of validity, says what is a rule of thumb, and shows Venus, Earth, Mars and Jupiter before and
+after.
+
 ## Sources of the model
 
 - Dole, S. H. (1969), *Formation of Planetary Systems by Aggregation: A Computer Simulation*, RAND P-4226
