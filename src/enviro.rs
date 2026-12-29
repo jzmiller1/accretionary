@@ -28,32 +28,52 @@ pub fn period(separation: &f64, small_mass: &f64, large_mass: &f64) -> f64 {
     period_in_years * DAYS_IN_A_YEAR
 }
 
-/// Fogg's information for this routine came from Dole "Habitable Planets for Man", Blaisdell Publishing Company, NY, 1964. From this, he came up with his eq.12, which is the equation for the base_angular_velocity below.
-/// Going a bit further, he found an equation for the change in angular velocity per time (dw/dt) from P. Goldreich and S. Soter's paper "Q in the Solar System" in Icarus, vol 5, pp.375-389 (1966).
-/// Comparing to the change in angular velocity for the Earth, we can come up with an approximation for our new planet (his eq.13) and take that into account.
-/// The age of the system is in years. Returns the day length in hours and sets `resonant_period`.
-pub fn day_length(planet: &mut Planetesimal, stellar_mass: &f64, age: &f64) -> f64 {
+/// How a body answers to tides: its Love number k2, which says how much it bulges, and its quality
+/// factor Q, which is large where little energy is lost.
+fn tidal_response(planet: &Planetesimal) -> (f64, f64) {
+    if !planet.is_gas_giant {
+        // Rock without seas, the usual choice since Kasting et al. (1993), Icarus 101, 108. Earth's own Q is 12
+        // today, because of its shallow seas, but was larger for most of its past: Barnes (2017).
+        (0.3, 100.0)
+    } else if get_earth_mass(planet.mass) >= 46.0 {
+        // Jupiter's k2/Q is 1.1e-5: Lainey et al. (2009), Nature 459, 957.
+        (0.38, 3.5e4)
+    } else {
+        // Rule of thumb for bodies like Uranus and Neptune.
+        (0.3, 1.0e4)
+    }
+}
+
+/// Day length in hours, after tides from the body it orbits have slowed the planet for `age` years.
+/// `primary_mass` is in solar masses. A planet that has stopped turning relative to its primary is
+/// locked, or, on an orbit with an eccentricity over 0.1, in a spin-orbit resonance like Mercury's.
+///
+/// The first day follows from mass and size: Fogg's eq. 12, after Goldreich and Soter (1966), Icarus 5, 375.
+/// The slowdown is that of tides with a constant phase lag, for a round orbit and no tilt: Barnes
+/// (2017), Celest. Mech. Dyn. Astron. 129, 509, equation 3. The orbit does not change. Moons do not slow their planet here.
+pub fn day_length(planet: &mut Planetesimal, primary_mass: &f64, age: &f64) -> f64 {
     planet.resonant_period = false;
     let planet_mass_in_grams = planet.mass * SOLAR_MASS_IN_GRAMS;
-    let equatorial_radius_in_cm = planet.radius * CM_PER_KM;
+    let radius_in_cm = planet.radius * CM_PER_KM;
     let year_in_hours = planet.orbital_period_days * HOURS_PER_DAY;
 
-    let k2 = match planet.is_gas_giant {
+    // Moment of inertia over mass times radius squared.
+    let inertia = match planet.is_gas_giant {
         true => 0.24,
         false => 0.33,
     };
 
     let base_angular_velocity =
-        (2.0 * J * planet_mass_in_grams / (k2 * equatorial_radius_in_cm.powf(2.0))).sqrt();
+        (2.0 * J * planet_mass_in_grams / (inertia * radius_in_cm.powf(2.0))).sqrt();
 
-    let change_in_angular_velocity = CHANGE_IN_EARTH_ANG_VEL
-        * (planet.density / EARTH_DENSITY)
-        * (equatorial_radius_in_cm / EARTH_RADIUS_IN_CM)
-        * (EARTH_MASS_IN_GRAMS / planet_mass_in_grams)
-        * stellar_mass.powf(2.0)
-        * (1.0 / planet.a.powf(6.0));
-
-    let ang_velocity = base_angular_velocity + (change_in_angular_velocity * age);
+    let (love_number, quality) = tidal_response(planet);
+    let primary_in_grams = primary_mass * SOLAR_MASS_IN_GRAMS;
+    let slowdown_per_second = 1.5 * love_number / quality
+        * GRAV_CONSTANT
+        * primary_in_grams.powi(2)
+        * radius_in_cm.powi(3)
+        / (inertia * planet_mass_in_grams * (planet.a * CM_PER_AU).powi(6));
+    let ang_velocity = base_angular_velocity - slowdown_per_second * age * SECONDS_PER_YEAR;
 
     let (stopped, day_in_hours) = match ang_velocity <= 0.0 {
         true => (true, INCREDIBLY_LARGE_NUMBER),
@@ -338,15 +358,41 @@ mod tests {
     }
 
     #[test]
-    fn a_red_dwarf_does_not_slow_planets_for_its_whole_lifetime() {
-        // The star lives for about 3 trillion years. Over that time this planet would stop turning.
+    fn planets_near_a_red_dwarf_are_locked_and_far_ones_are_not() {
         let mut accrete = crate::Accrete::new(1);
         accrete.stellar_mass = 0.1;
         accrete.planet_mass = 1.0 / EARTH_MASSES_PER_SOLAR_MASS;
-        accrete.planet_a = 0.3;
         accrete.planet_e = 0.0;
-        let planet = accrete.planet();
-        assert!(!planet.is_tidally_locked, "{} hours", planet.day_hours);
+        accrete.post_accretion_intensity = 0;
+        // The habitable zone, and well outside it.
+        for (distance, locked) in [(0.04, true), (0.5, false)] {
+            accrete.planet_a = distance;
+            let planet = accrete.planet();
+            assert_eq!(planet.is_tidally_locked, locked, "{} h", planet.day_hours);
+        }
+    }
+
+    /// The usual estimate of where dry planets lock: 0.024 (first day x age / Q)^(1/6) (star's mass)^(1/3) in cgs units, equation 1 of arXiv 2004.07134.
+    #[test]
+    fn an_earth_locks_where_others_find() {
+        let age = SOLAR_SYSTEM_AGE * SECONDS_PER_YEAR;
+        let usual = 0.024
+            * (16.0 * SECONDS_PER_HOUR * age / 100.0).powf(1.0 / 6.0)
+            * SOLAR_MASS_IN_GRAMS.cbrt()
+            / CM_PER_AU;
+        let locked = |distance: f64| {
+            let mut earth = body(
+                distance,
+                0.0,
+                EARTH_MASS_IN_GRAMS,
+                6378.0,
+                EARTH_DENSITY,
+                1.0,
+            );
+            day_and_lock(&mut earth, 1.0).1
+        };
+        // About 0.42 AU for the Sun, and 0.51 here.
+        assert!(locked(usual) && !locked(1.3 * usual), "{usual} AU");
     }
 
     #[test]

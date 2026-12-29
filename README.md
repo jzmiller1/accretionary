@@ -36,6 +36,7 @@ request at a time. Replaced so far:
 | Which rocky bodies have air | Berta-Thompson et al. (arXiv 2507.02136v2, a preprint), after Zahnle and Catling 2017 |
 | Temperature under an atmosphere | Robinson and Catling 2012; Kopparapu et al. 2014 for where oceans boil or freeze |
 | Heat from inside giants | Li et al. 2018 for Jupiter; scaled by mass, which is a rule of thumb |
+| Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
 
 | Different from accrete 0.2.3 | |
 |---|---|

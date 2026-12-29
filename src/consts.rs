@@ -84,6 +84,7 @@ pub const WATER_ALBEDO: f64 = 0.04;
 pub const AIRLESS_ICE_ALBEDO: f64 = 0.5;
 pub const ICE_ALBEDO: f64 = 0.7;
 pub const SECONDS_PER_HOUR: f64 = 3600.0;
+pub const SECONDS_PER_YEAR: f64 = 3.155_76e7;
 pub const HOURS_PER_DAY: f64 = 24.0;
 
 /// Units of years. The upper end of the range Starform and StarGen draw a system's age from.
@@ -234,9 +235,6 @@ pub const EARTH_DENSITY: f64 = 5.52;
 
 /// Maximum angular inclination of dust cloud (Dole specifies as ~90 degrees)
 pub const OMEGA: f64 = PI / 2.01;
-
-/// Units of radians/sec/year
-pub const CHANGE_IN_EARTH_ANG_VEL: f64 = -1.3e-15;
 
 pub const RADIANS_PER_ROTATION: f64 = 2.0 * PI;
 
