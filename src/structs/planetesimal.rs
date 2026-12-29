@@ -213,18 +213,14 @@ impl Planetesimal {
         if !self.is_moon {
             self.orbit_zone = orbital_zone(stellar_luminosity, self.a);
         }
-        if self.is_gas_giant {
-            self.density = empirical_density(
-                &self.mass,
-                &self.distance_to_primary_star,
-                &ecosphere.1,
-                &self.is_gas_giant,
-            );
-            self.radius = volume_radius(&self.mass, &self.density);
-        } else {
-            self.radius = size::solid_radius_km(self.mass, self.orbit_zone);
-            self.density = volume_density(&self.mass, &self.radius);
-        }
+        self.radius = size::radius_km(
+            self.mass,
+            self.is_gas_giant,
+            self.orbit_zone,
+            star_distance,
+            *stellar_luminosity,
+        );
+        self.density = volume_density(&self.mass, &self.radius);
         self.orbital_period_days = period(&self.a, &self.mass, primary_mass);
         self.day_hours = day_length(self, primary_mass, age);
         self.axial_tilt = inclination(&self.a, rng);
@@ -310,11 +306,8 @@ impl Planetesimal {
             Planetesimal::new(planetesimal_inner_bound, planetesimal_outer_bound, rng);
         random_body.mass = rng.gen_range(PLANETESIMAL_MASS..PROTOPLANET_MASS * 1.0e5);
         random_body.orbit_zone = 3;
-        random_body.radius = forming_radius(
-            &random_body.mass,
-            &random_body.is_gas_giant,
-            &random_body.orbit_zone,
-        );
+        // Too small to hold gas, so neither distance nor light matters.
+        random_body.radius = size::radius_km(random_body.mass, false, 3, 1.0, 1.0);
 
         random_body
     }
