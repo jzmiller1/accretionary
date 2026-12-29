@@ -191,6 +191,7 @@ impl System {
     pub fn process_planets(&mut self, rng: &mut dyn RngCore) {
         let star = &self.primary_star;
         for planet in self.planets.iter_mut() {
+            lose_far_moons(planet, &star.stellar_mass);
             planet.derive_planetary_environment(star, &star.stellar_mass, rng);
             for moon in planet.moons.iter_mut() {
                 moon.derive_planetary_environment(star, &planet.mass, rng);
@@ -376,6 +377,22 @@ fn coalesce_two_planets(
 /// Larger planetsimal capture smaller as moon. Takes ownership of both
 /// bodies and modifies the larger (`planet`) in place — only the smaller
 /// body's id String is cloned (for the event message), not the struct.
+/// The widest orbit, in AU, on which a moon of this eccentricity stays with the planet.
+///
+/// Domingos, Winter and Yokoyama (2006), MNRAS 373, 1227, for moons that go round the way the planet
+/// goes round its star. Moons going the other way are stable almost twice as far out, which is not used.
+fn outermost_moon(planet: &Planetesimal, stellar_mass: &f64, moon_e: f64) -> f64 {
+    let hill_radius = planet.a * (planet.mass / (3.0 * stellar_mass)).cbrt();
+    0.4895 * (1.0 - 1.0305 * planet.e - 0.2738 * moon_e).max(0.0) * hill_radius
+}
+
+/// Lets go of the moons that are too far out to stay, now that the planet's orbit is final.
+pub fn lose_far_moons(planet: &mut Planetesimal, stellar_mass: &f64) {
+    let mut moons = std::mem::take(&mut planet.moons);
+    moons.retain(|moon| moon.a <= outermost_moon(planet, stellar_mass, moon.e));
+    planet.moons = moons;
+}
+
 fn capture_moon(
     mut planet: Planetesimal,
     mut moon: Planetesimal,
@@ -404,12 +421,14 @@ fn capture_moon(
     planet.moons.append(&mut moon.moons);
     planet.moons.push(moon);
 
-    for m in planet.moons.iter_mut() {
-        m.a = rng.gen_range(0.0..planet.hill_sphere);
+    let mut moons = std::mem::take(&mut planet.moons);
+    for m in moons.iter_mut() {
         m.e = random_eccentricity(rng);
+        m.a = rng.gen_range(0.0..1.0) * outermost_moon(&planet, stellar_mass, m.e);
         m.b = m.a * (1.0 - m.e.powf(2.0)).sqrt();
         m.distance_to_primary_star = planet.a;
     }
+    planet.moons = moons;
 
     planet.event(
         format!("planetesimal_capture_moon:{}:{}", planet.id, moon_id).as_str(),
@@ -485,5 +504,25 @@ mod tests {
         // The limit is about 9500 km. With the larger body's radius it would be about 35,000 km.
         assert_eq!(collide(15_000.0), [true, true]);
         assert_eq!(collide(30_000.0), [false, false]);
+    }
+
+    #[test]
+    fn the_real_moon_is_within_the_limit_and_generated_ones_are_too() {
+        let earth = body(1.0, 3.0e-6, 6378.0);
+        let limit = outermost_moon(&earth, &1.0, 0.055);
+        assert!((0.0026..0.006).contains(&limit), "{limit} AU");
+
+        let mut moons = 0;
+        for seed in 0..20 {
+            let system = crate::Accrete::new(seed).planetary_system();
+            for planet in &system.planets {
+                for moon in &planet.moons {
+                    let star = &system.primary_star.stellar_mass;
+                    assert!(moon.a > 0.0 && moon.a <= outermost_moon(planet, star, moon.e));
+                    moons += 1;
+                }
+            }
+        }
+        assert!(moons > 50, "{moons}");
     }
 }
