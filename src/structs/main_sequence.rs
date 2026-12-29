@@ -1,6 +1,7 @@
 //! What a star of a given mass is like, from published tables and relations.
 
 use crate::consts::SOLAR_RADIUS;
+use crate::utils::interpolate;
 
 /// Main-sequence stars: mass, log10 of luminosity, and radius, in solar units.
 ///
@@ -55,18 +56,6 @@ const HEAVIEST_COOLING: f64 = 0.070;
 /// Radius of brown dwarfs, in solar radii: the table's rows from L3V to Y0V lie between 0.087 and
 /// 0.104, whatever the temperature. Lighter bodies down to about Saturn's mass are much the same size.
 const COOLING_RADIUS: f64 = 0.1;
-
-/// Interpolates `(x, y)` pairs in the logarithm of `x`. Outside them the nearest pair's slope goes on.
-fn interpolate(points: impl Iterator<Item = (f64, f64)> + Clone, x: f64) -> f64 {
-    let mut pairs = points.clone().zip(points.skip(1)).peekable();
-    let ((x0, y0), (x1, y1)) = loop {
-        let pair = pairs.next().expect("at least two points");
-        if x <= pair.1.0 || pairs.peek().is_none() {
-            break pair;
-        }
-    };
-    y0 + (y1 - y0) * (x / x0).ln() / (x1 / x0).ln()
-}
 
 /// Luminosity in solar units of a cooling body, mass in solar masses and age in years.
 ///
