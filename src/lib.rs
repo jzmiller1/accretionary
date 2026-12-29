@@ -35,209 +35,95 @@ struct Readme;
 #[cfg(test)]
 mod tests {
     use crate::Accrete;
-    use std::io::{Error, Write};
+    use crate::Planetesimal;
+    use std::fmt::{Debug, Write};
     use std::{env, fs};
 
-    fn generate_fixtures_env() -> bool {
-        match env::var("GENERATE_FIXTURES") {
-            Ok(s) => s == "true",
-            _ => false,
+    /// FNV-1a of everything in the value, so that no change goes unnoticed.
+    fn digest(value: &impl Debug) -> u64 {
+        format!("{value:?}")
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            })
+    }
+
+    fn describe(out: &mut String, kind: &str, p: &Planetesimal) {
+        let (bar, water) = if p.is_gas_giant {
+            ("-".to_string(), "-".to_string())
+        } else {
+            (
+                format!("{:.3e}", p.surface_pressure_bar),
+                format!("{:.3}", p.hydrosphere),
+            )
+        };
+        writeln!(
+            out,
+            "{kind:7} {:9.4} {:10.4} {:8.3} {:8.1} {bar:>10} {water:>6} {:6.3} {:9.1} {:5}{}",
+            p.a,
+            p.earth_masses,
+            p.earth_radii,
+            p.surface_temp_kelvin,
+            p.ice_cover,
+            p.day_hours,
+            p.moons.len(),
+            if p.is_tidally_locked { " locked" } else { "" },
+        )
+        .unwrap();
+    }
+
+    /// Stored systems for many kinds of star and dust cloud. A change to the science changes them:
+    /// run `GENERATE_FIXTURES=true cargo test --lib` and commit the new file on its own.
+    #[test]
+    fn generated_systems_are_the_stored_ones() {
+        type Setup = fn(&mut Accrete);
+        let cases: [(&str, Setup); 15] = [
+            ("default", |_| {}),
+            ("60 solar masses", |a| a.stellar_mass = 60.0),
+            ("18 solar masses", |a| a.stellar_mass = 18.0),
+            ("2.1 solar masses", |a| a.stellar_mass = 2.1),
+            ("1.3 solar masses", |a| a.stellar_mass = 1.3),
+            ("1 solar mass", |a| a.stellar_mass = 1.0),
+            ("0.8 solar masses", |a| a.stellar_mass = 0.8),
+            ("0.3 solar masses", |a| a.stellar_mass = 0.3),
+            ("0.1 solar masses", |a| a.stellar_mass = 0.1),
+            ("rogue body", |a| a.stellar_mass = 0.0005),
+            ("dense dust", |a| a.dust_density_coeff = 0.05),
+            ("thin dust", |a| a.dust_density_coeff = 0.00125),
+            ("eccentric cloud", |a| a.cloud_eccentricity = 0.5),
+            ("round cloud", |a| a.cloud_eccentricity = 0.1),
+            ("round dense cloud", |a| {
+                a.cloud_eccentricity = 0.05;
+                a.dust_density_coeff = 0.035;
+            }),
+        ];
+        let mut out = String::from(
+            "kind         a AU     Earths    radii        K        bar  water    ice     day h moons\n",
+        );
+        for (name, setup) in cases {
+            let mut accrete = Accrete::new(1);
+            setup(&mut accrete);
+            let system = accrete.planetary_system();
+            writeln!(out, "\n## {name}, digest {:016x}", digest(&system)).unwrap();
+            for planet in &system.planets {
+                let kind = if planet.is_gas_giant { "giant" } else { "rock" };
+                describe(&mut out, kind, planet);
+            }
         }
-    }
-
-    fn write_to_file(data: &str, path: &str) -> Result<(), Error> {
-        let mut output = fs::File::create(path)?;
-        write!(output, "{}", data)
-    }
-
-    fn read_file(path: &str) -> String {
-        fs::read_to_string(path).expect("Failed to read fixture")
-    }
-
-    fn get_fixture(path: &str, accrete: &mut Accrete) -> String {
-        if generate_fixtures_env() {
-            write_to_file(&format!("{:?}", accrete.planetary_system()), path)
-                .expect("Failed to write fixture");
+        let planet = Accrete::new(1).planet();
+        writeln!(out, "\n## one planet, digest {:016x}", digest(&planet)).unwrap();
+        describe(&mut out, "planet", &planet);
+        for moon in &planet.moons {
+            describe(&mut out, "moon", moon);
         }
-        read_file(path)
-    }
 
-    #[test]
-    fn run_with_default_config() {
-        let mut accrete = Accrete::new(1);
-        let path = "./src/fixtures/default";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn run_with_o_spectral_class() {
-        let mut accrete = Accrete::new(1);
-        accrete.stellar_mass = 60.0;
-        accrete.planetary_system();
-        let path = "./src/fixtures/o_spectral_class";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn run_with_b_spectral_class() {
-        let mut accrete = Accrete::new(1);
-        accrete.stellar_mass = 18.0;
-        accrete.planetary_system();
-        let path = "./src/fixtures/b_spectral_class";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn run_with_a_spectral_class() {
-        let mut accrete = Accrete::new(1);
-        accrete.stellar_mass = 2.1;
-        accrete.planetary_system();
-        let path = "./src/fixtures/a_spectral_class";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn run_with_f_spectral_class() {
-        let mut accrete = Accrete::new(1);
-        accrete.stellar_mass = 1.3;
-        accrete.planetary_system();
-        let path = "./src/fixtures/f_spectral_class";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn run_with_g_spectral_class() {
-        let mut accrete = Accrete::new(1);
-        accrete.stellar_mass = 1.0;
-        accrete.planetary_system();
-        let path = "./src/fixtures/g_spectral_class";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn run_with_k_spectral_class() {
-        let mut accrete = Accrete::new(1);
-        accrete.stellar_mass = 0.8;
-        accrete.planetary_system();
-        let path = "./src/fixtures/k_spectral_class";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn run_with_m_spectral_class() {
-        let mut accrete = Accrete::new(1);
-        accrete.stellar_mass = 0.3;
-        accrete.planetary_system();
-        let path = "./src/fixtures/m_spectral_class";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn run_with_brown_dwarf() {
-        let mut accrete = Accrete::new(1);
-        accrete.stellar_mass = 0.1;
-        accrete.planetary_system();
-        let path = "./src/fixtures/brown_dwarf";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn run_with_rogue_planet() {
-        let mut accrete = Accrete::new(1);
-        accrete.stellar_mass = 0.0005;
-        accrete.planetary_system();
-        let path = "./src/fixtures/rogue_planet";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn high_density_dust() {
-        let mut accrete = Accrete::new(1);
-        accrete.dust_density_coeff = 0.05;
-        accrete.planetary_system();
-        let path = "./src/fixtures/high_density_dust";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn low_density_dust() {
-        let mut accrete = Accrete::new(1);
-        accrete.dust_density_coeff = 0.00125;
-        accrete.planetary_system();
-        let path = "./src/fixtures/low_density_dust";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn high_cloud_ecentricity() {
-        let mut accrete = Accrete::new(1);
-        accrete.cloud_eccentricity = 0.5;
-        accrete.planetary_system();
-        let path = "./src/fixtures/high_cloud_ecentricity";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn low_cloud_ecentricity() {
-        let mut accrete = Accrete::new(1);
-        accrete.cloud_eccentricity = 0.1;
-        accrete.planetary_system();
-        let path = "./src/fixtures/low_cloud_ecentricity";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn low_cloud_ecentricity_and_dust_density() {
-        let mut accrete = Accrete::new(1);
-        accrete.cloud_eccentricity = 0.05;
-        accrete.dust_density_coeff = 0.035;
-        accrete.planetary_system();
-        let path = "./src/fixtures/low_cloud_ecentricity_and_dust_density";
-        let fixture = get_fixture(path, &mut accrete);
-        let system = format!("{:?}", accrete.planetary_system());
-        assert_eq!(system, fixture);
-    }
-
-    #[test]
-    fn random_planet_default() {
-        let mut accrete = Accrete::new(1);
-        accrete.planet();
-        let path = "./src/fixtures/random_planet_default";
-        if generate_fixtures_env() {
-            write_to_file(&format!("{:?}", accrete.planet()), path)
-                .expect("Failed to write fixture");
+        let path = "./src/fixtures/systems.txt";
+        if env::var("GENERATE_FIXTURES").is_ok_and(|v| v == "true") {
+            fs::write(path, &out).expect("Failed to write fixture");
         }
-        let fixture = read_file(path);
-        let system = format!("{:?}", accrete.planet());
-        assert_eq!(system, fixture);
+        let stored = fs::read_to_string(path).expect("Failed to read fixture");
+        let differ = stored.lines().zip(out.lines()).find(|(a, b)| a != b);
+        assert!(stored == out, "first difference: {differ:?}");
     }
 
     #[test]
