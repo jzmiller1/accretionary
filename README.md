@@ -33,6 +33,7 @@ request at a time. Replaced so far:
 | Size of solid bodies | Fortney, Marley and Barnes 2007, table 1 |
 | Size of giants | Fortney, Marley and Barnes 2007, table 4; Thorngren et al. 2016 for their cores |
 | Size of smaller planets with gas | Müller et al. 2024 |
+| Which rocky bodies have air | Berta-Thompson et al. (arXiv 2507.02136v2, a preprint), after Zahnle and Catling 2017 |
 
 | Different from accrete 0.2.3 | |
 |---|---|

@@ -86,9 +86,12 @@ fn main() {
                 }
                 let rocky = planets - giants;
                 let share = airy.len() * 100 / rocky.max(1);
+                let kelvin = match median(airy) {
+                    k if k.is_nan() => "-".into(),
+                    k => format!("{k:.0}"),
+                };
                 format!(
-                    "| {mass} | {light:.3e} | {planets} | {giants} | {share}% of {rocky} | {:.0} | {mild} | {moons} |",
-                    median(airy)
+                    "| {mass} | {light:.3e} | {planets} | {giants} | {share}% of {rocky} | {kelvin} | {mild} | {moons} |",
                 )
             })
         })
