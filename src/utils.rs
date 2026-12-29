@@ -63,7 +63,7 @@ pub fn aphelion_distance(radius: &f64, eccentricity: &f64) -> f64 {
 pub fn random_eccentricity(rng: &mut dyn RngCore) -> f64 {
     let random: f64 = rng.gen_range(0.0..1.0);
     let e = 1.0 - (1.0 - random).powf(ECCENTRICITY_COEFF);
-    float_to_precision(e)    
+    float_to_precision(e)
 }
 
 /// Roche limit for planet / moon system in AU. Moon radius passes in AU, masses in solar mass.
@@ -78,7 +78,8 @@ pub fn hill_sphere_au(
     planet_mass: &f64,
     stellar_mass: &f64,
 ) -> f64 {
-    let hill_sphere = planet_axis * (1.0 - planet_eccn) * (planet_mass / (3.0 * stellar_mass)).powf(1.0 / 3.0);
+    let hill_sphere =
+        planet_axis * (1.0 - planet_eccn) * (planet_mass / (3.0 * stellar_mass)).powf(1.0 / 3.0);
     float_to_precision(hill_sphere)
 }
 
@@ -88,7 +89,8 @@ pub fn clearing_neightbourhood(planet_mass: &f64, planet_axis: &f64, stellar_mas
     let planet_mass_earth_mass = planet_mass * EARTH_MASSES_PER_SOLAR_MASS;
     // Coeff depends on extent of clearing required and parents star lifetime (~10 billion years for main-seq)
     let k = 807.0;
-    let orbit_clearing = (planet_mass_earth_mass / (stellar_mass.powf(5.0 / 2.0) * planet_axis.powf(9.0 / 8.0))) * k;
+    let orbit_clearing =
+        (planet_mass_earth_mass / (stellar_mass.powf(5.0 / 2.0) * planet_axis.powf(9.0 / 8.0))) * k;
     float_to_precision(orbit_clearing)
 }
 
@@ -107,10 +109,16 @@ pub fn critical_limit(
 
 pub fn float_to_precision(value: f64) -> f64 {
     let formatted = format!("{:.10}", value);
-    formatted.parse::<f64>().expect("Failed to parse f64 with precision.")
+    formatted
+        .parse::<f64>()
+        .expect("Failed to parse f64 with precision.")
 }
 
-pub fn semi_major_axis(planetesimal_inner_bound: f64, planetesimal_outer_bound: f64,  rng: &mut dyn RngCore) -> f64 {
+pub fn semi_major_axis(
+    planetesimal_inner_bound: f64,
+    planetesimal_outer_bound: f64,
+    rng: &mut dyn RngCore,
+) -> f64 {
     let a = rng.gen_range(planetesimal_inner_bound..planetesimal_outer_bound);
     float_to_precision(a)
 }

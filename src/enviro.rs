@@ -148,7 +148,7 @@ pub fn day_length(planet: &mut Planetesimal, stellar_mass: &f64, age: &f64) -> f
             return year_in_hours;
         }
     }
-    
+
     float_to_precision(day_in_hours)
 }
 
@@ -171,14 +171,16 @@ pub fn escape_vel(mass: &f64, radius: &f64) -> f64 {
 /// This is Fogg's eq.16. The molecular weight (usually assumed to be N2) is used as the basis of the Root Mean Square velocity of the molecule or atom. The velocity returned is in cm/sec.
 pub fn rms_vel(molecular_weight: &f64, orbital_radius: &f64) -> f64 {
     let exospheric_temp = EARTH_EXOSPHERE_TEMP / orbital_radius.powf(2.0);
-    let rms_vel = ((3.0 * MOLAR_GAS_CONST * exospheric_temp) / molecular_weight).sqrt() * CM_PER_METER;
+    let rms_vel =
+        ((3.0 * MOLAR_GAS_CONST * exospheric_temp) / molecular_weight).sqrt() * CM_PER_METER;
     float_to_precision(rms_vel)
 }
 
 /// This function returns the smallest molecular weight retained by the body, which is useful for determining the atmosphere composition. Orbital radius is in A.U.(ie: in units of the earth's orbital radius), mass is in units of solar masses, and equatorial radius is in units of kilometers.
 pub fn molecule_limit(mass: &f64, equatorial_radius: &f64) -> f64 {
     let escape_velocity = escape_vel(mass, equatorial_radius);
-    let molecule_weight = 3.0 * (GAS_RETENTION_THRESHOLD * CM_PER_METER).powf(2.0)
+    let molecule_weight = 3.0
+        * (GAS_RETENTION_THRESHOLD * CM_PER_METER).powf(2.0)
         * MOLAR_GAS_CONST
         * EARTH_EXOSPHERE_TEMP
         / escape_velocity.powf(2.0);
@@ -476,7 +478,11 @@ pub fn airless_surface_temp(planet: &mut Planetesimal, luminosity: &f64, star_di
     planet.hydrosphere = 0.0;
     planet.cloud_cover = 0.0;
     planet.ice_cover = if icy { 1.0 } else { 0.0 };
-    planet.albedo = if icy { AIRLESS_ICE_ALBEDO } else { AIRLESS_ROCKY_ALBEDO };
+    planet.albedo = if icy {
+        AIRLESS_ICE_ALBEDO
+    } else {
+        AIRLESS_ROCKY_ALBEDO
+    };
     planet.surface_temp_kelvin =
         float_to_precision(eff_temp(&luminosity.sqrt(), star_distance, &planet.albedo));
 }
@@ -592,7 +598,11 @@ mod tests {
         // The real Mercury turns in 58.6 Earth days.
         let mut mercury = body(0.387, 0.2056, 3.301e26, 2440.0, 5.43, 1.0);
         let (day, locked) = day_and_lock(&mut mercury, 1.0);
-        assert!((57.0..60.0).contains(&(day / HOURS_PER_DAY)), "{} hours", day);
+        assert!(
+            (57.0..60.0).contains(&(day / HOURS_PER_DAY)),
+            "{} hours",
+            day
+        );
         assert!(mercury.resonant_period);
         assert!(!locked);
     }
@@ -602,7 +612,11 @@ mod tests {
         let earth = EARTH_MASS_IN_GRAMS / SOLAR_MASS_IN_GRAMS;
         let mut moon = body(0.00257, 0.055, 7.342e25, 1737.4, 3.34, earth);
         let (day, locked) = day_and_lock(&mut moon, earth);
-        assert!((27.0..28.0).contains(&(day / HOURS_PER_DAY)), "{} hours", day);
+        assert!(
+            (27.0..28.0).contains(&(day / HOURS_PER_DAY)),
+            "{} hours",
+            day
+        );
         assert!(locked);
     }
 
@@ -625,7 +639,11 @@ mod tests {
         let mut rng = ChaCha8Rng::seed_from_u64(1);
         let mut derive = |planet: &mut Planetesimal| {
             planet.derive_planetary_environment(&1.0, &1.0, &1.0e10, &(0.8, 1.7), &mut rng);
-            (planet.is_tidally_locked, planet.tectonic_activity, planet.magnetosphere)
+            (
+                planet.is_tidally_locked,
+                planet.tectonic_activity,
+                planet.magnetosphere,
+            )
         };
         assert_eq!(derive(&mut planet), (true, true, true));
         planet.a = 1.0;
@@ -675,7 +693,11 @@ mod tests {
         accrete.planet_a = 1.0;
         accrete.planet_e = 0.0;
         let planet = accrete.planet();
-        assert!((3.0..8.0).contains(&planet.density), "{} g/cc", planet.density);
+        assert!(
+            (3.0..8.0).contains(&planet.density),
+            "{} g/cc",
+            planet.density
+        );
         assert!(planet.day_hours < planet.orbital_period_days * HOURS_PER_DAY);
     }
 
@@ -706,7 +728,11 @@ mod tests {
             let temp = planet.surface_temp_kelvin;
             assert!(range.contains(&temp), "{}: {} K", name, temp);
             assert_eq!(planet.ice_cover, ice, "{}", name);
-            assert!(planet.day_temp_kelvin > temp && planet.night_temp_kelvin < temp, "{}", name);
+            assert!(
+                planet.day_temp_kelvin > temp && planet.night_temp_kelvin < temp,
+                "{}",
+                name
+            );
             assert!(planet.night_temp_kelvin > 0.0, "{}", name);
         }
     }
@@ -751,16 +777,31 @@ mod tests {
 
     #[test]
     fn generated_bodies_have_real_temperatures_around_any_star() {
-        for (seed, mass) in [(1, 0.1), (2, 0.3), (3, 0.8), (4, 1.0), (5, 1.3), (6, 2.1), (7, 18.0)] {
+        for (seed, mass) in [
+            (1, 0.1),
+            (2, 0.3),
+            (3, 0.8),
+            (4, 1.0),
+            (5, 1.3),
+            (6, 2.1),
+            (7, 18.0),
+        ] {
             let mut accrete = crate::Accrete::new(seed);
             accrete.stellar_mass = mass;
             let system = accrete.planetary_system();
-            let bodies = system.planets.iter().flat_map(|p| std::iter::once(p).chain(&p.moons));
+            let bodies = system
+                .planets
+                .iter()
+                .flat_map(|p| std::iter::once(p).chain(&p.moons));
             for b in bodies {
                 let checked = match (b.is_gas_giant, b.surface_pressure_bar == 0.0) {
                     // Around stars hotter than class F a giant's size, and so its day, is not a number.
                     (true, _) => vec![b.surface_temp_kelvin],
-                    (_, true) => vec![b.surface_temp_kelvin, b.day_temp_kelvin, b.night_temp_kelvin],
+                    (_, true) => vec![
+                        b.surface_temp_kelvin,
+                        b.day_temp_kelvin,
+                        b.night_temp_kelvin,
+                    ],
                     _ => continue,
                 };
                 for temp in checked {

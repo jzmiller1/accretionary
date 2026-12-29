@@ -26,13 +26,13 @@ pub use structs::System;
 #[cfg(test)]
 mod tests {
     use crate::Accrete;
-    use std::{fs, env};
     use std::io::{Error, Write};
+    use std::{env, fs};
 
     fn generate_fixtures_env() -> bool {
         match env::var("GENERATE_FIXTURES") {
             Ok(s) => s == "true",
-            _ => false
+            _ => false,
         }
     }
 

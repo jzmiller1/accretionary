@@ -125,7 +125,13 @@ impl System {
 
                 planets.push(p);
                 planets.sort_by(|p1, p2| p1.a.partial_cmp(&p2.a).unwrap());
-                coalesce_planetesimals(stellar_luminosity, stellar_mass, planets, rng, events_log.as_deref_mut());
+                coalesce_planetesimals(
+                    stellar_luminosity,
+                    stellar_mass,
+                    planets,
+                    rng,
+                    events_log.as_deref_mut(),
+                );
             }
 
             *dust_left = dust_availible(
@@ -287,7 +293,13 @@ pub fn planetesimals_intersect(
             // *prev_p is overwritten by the capture_moon result below.
             let prev_owned = std::mem::replace(prev_p, Planetesimal::placeholder());
             let p_owned = std::mem::replace(p, Planetesimal::placeholder());
-            *prev_p = capture_moon(prev_owned, p_owned, primary_star_mass, rng, events_log.as_deref_mut());
+            *prev_p = capture_moon(
+                prev_owned,
+                p_owned,
+                primary_star_mass,
+                rng,
+                events_log.as_deref_mut(),
+            );
             prev_p
                 .moons
                 .sort_by(|p1, p2| p1.a.partial_cmp(&p2.a).unwrap());

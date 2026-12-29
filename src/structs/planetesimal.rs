@@ -307,7 +307,8 @@ impl Planetesimal {
     ) -> Self {
         let mut random_body =
             Planetesimal::new(planetesimal_inner_bound, planetesimal_outer_bound, rng);
-        random_body.mass = float_to_precision(rng.gen_range(PLANETESIMAL_MASS..PROTOPLANET_MASS * 1.0e5));
+        random_body.mass =
+            float_to_precision(rng.gen_range(PLANETESIMAL_MASS..PROTOPLANET_MASS * 1.0e5));
         random_body.orbit_zone = 3;
         random_body.radius = kothari_radius(
             &random_body.mass,
