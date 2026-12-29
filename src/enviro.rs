@@ -1,8 +1,7 @@
-use rand::RngCore;
+use rand::{Rng, RngCore};
 
 use crate::consts::*;
 use crate::structs::planetesimal::*;
-use crate::utils::*;
 
 /// This function, given the orbital radius of a planet in AU, returns the orbital 'zone' of the particle.
 pub fn orbital_zone(luminosity: &f64, distance_to_primary_star: f64) -> i32 {
@@ -95,11 +94,14 @@ pub fn day_length(planet: &mut Planetesimal, primary_mass: &f64, age: &f64) -> f
     day_in_hours
 }
 
-/// The orbital radius is expected in units of Astronomical Units (AU).
-/// Inclination is returned in units of degrees.
-pub fn inclination(orbital_radius: &f64, rng: &mut dyn RngCore) -> f64 {
-    let inclination = orbital_radius.powf(0.2) * about(EARTH_AXIAL_TILT, 0.4, rng);
-    inclination % 360.0
+/// Angle in degrees between a planet's equator and its orbit, from 0 to 180. Over 90 it turns backwards.
+///
+/// Large collisions late in formation leave every direction equally likely: Kokubo and Ida (2007), ApJ 671,
+/// 2082, and Miguel and Brunini (2010), MNRAS 406, 1935, for planets of any mass. Tides that lock a
+/// planet also set it upright.
+pub fn axial_tilt(turning_is_set_by_tides: bool, rng: &mut dyn RngCore) -> f64 {
+    let tilt = rng.gen_range(-1.0..1.0_f64).acos().to_degrees();
+    if turning_is_set_by_tides { 0.0 } else { tilt }
 }
 
 /// This function implements the escape velocity calculation. Note that it appears that Fogg's eq.15 is i/ncorrect.
@@ -335,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn geology_follows_the_lock_when_a_body_is_recalculated() {
+    fn a_lock_ends_and_does_not_start_volcanoes_when_a_body_is_recalculated() {
         // Mercury's mass, moved from a close orbit to a wide one.
         let mut planet = body(0.2, 0.0, 3.301e26, 2440.0, 5.43, 1.0);
         let mut rng = ChaCha8Rng::seed_from_u64(1);
@@ -343,7 +345,7 @@ mod tests {
             planet.derive_planetary_environment(&star_like_the_sun(1.0), &1.0, &mut rng);
             (planet.is_tidally_locked, planet.tectonic_activity)
         };
-        assert_eq!(derive(&mut planet), (true, true));
+        assert_eq!(derive(&mut planet), (true, false));
         planet.a = 1.0;
         assert_eq!(derive(&mut planet), (false, false));
     }
@@ -567,5 +569,16 @@ mod tests {
             giants,
             airy
         );
+    }
+
+    #[test]
+    fn half_of_all_planets_are_tilted_by_more_than_60_degrees_either_way() {
+        let mut rng = ChaCha8Rng::seed_from_u64(1);
+        let tilts: Vec<f64> = (0..4000).map(|_| axial_tilt(false, &mut rng)).collect();
+        assert!(tilts.iter().all(|t| (0.0..=180.0).contains(t)));
+        let count = |from: f64, to: f64| tilts.iter().filter(|t| (from..to).contains(t)).count();
+        assert!((1900..2100).contains(&count(60.0, 120.0)));
+        assert!((1900..2100).contains(&count(90.0, 181.0)));
+        assert_eq!(axial_tilt(true, &mut rng), 0.0);
     }
 }

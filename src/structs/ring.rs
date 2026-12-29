@@ -5,8 +5,11 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Ring {
+    /// Distance from the planet in AU.
     pub a: f64,
+    /// In solar masses.
     pub mass: f64,
+    /// In km. Two radii of the moon that broke up, which is a rule of thumb.
     pub width: f64,
     pub id: String,
 }
