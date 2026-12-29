@@ -29,7 +29,7 @@ request at a time. Replaced so far:
 | What | Source |
 |---|---|
 | Light and size of stars and brown dwarfs | Pecaut and Mamajek 2013 (table version 2022.04.16); Burrows et al. 2001 |
-
+| Habitable zone | Kopparapu et al. 2014 |
 
 | Different from accrete 0.2.3 | |
 |---|---|
