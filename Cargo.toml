@@ -1,31 +1,36 @@
 [package]
-name = "accrete"
-version = "0.2.3"
-authors = ["Leonid <leonidgrr@gmail.com>"]
-license="MIT"
-repository = "https://github.com/LeonidGrr/accrete.git"
-description="Rust port of Accrete, planetary system generation algorithm. Based on 'Formation of Planetary Systems by Aggregation: A Computer Simulation' by Stephen H. Dole. Improved and extended by many talented people during past ~50 years."
-edition = "2021"
+name = "accretionary"
+version = "0.1.0"
+authors = ["Zac Miller", "Leonid Grebenshchikov"]
+license = "MIT"
+description = "Planetary system generator descended from accrete, with its planet science brought up to date."
+edition = "2024"
 readme = "README.md"
-keywords = ["accrete", "planetary", "system", "procedural", "generation"]
+keywords = ["planetary", "system", "procedural", "generation", "astronomy"]
+exclude = ["src/fixtures", "diagram", "examples/web", "examples/nodejs"]
+publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["console_error_panic_hook", "wee_alloc"]
+default = []
+# JavaScript bindings (src/wasm.rs), built with wasm-pack.
+wasm = [
+    "dep:wasm-bindgen",
+    "dep:serde-wasm-bindgen",
+    "dep:console_error_panic_hook",
+    "dep:getrandom",
+]
 
 [dependencies]
-rand = "0.8.3"
-getrandom = { version = "0.2.3", features = ["js"] }
-serde = { version = "1.0", features = ["derive"] }
-serde-wasm-bindgen = "0.4"
+rand = "0.8.5"
 rand_chacha = { version = "0.3.1", features = ["serde1"] }
-wasm-bindgen = { version = "0.2", features = ["serde-serialize"] }
+serde = { version = "1.0", features = ["derive"] }
+getrandom = { version = "0.2", features = ["js"], optional = true }
+serde-wasm-bindgen = { version = "0.4", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
 console_error_panic_hook = { version = "0.1.7", optional = true }
-wee_alloc = { version = "0.4.5", optional = true }
 
-[profile.release]
-lto = true
-opt-level = 's'
-codegen-units = 1
+[dev-dependencies]
+serde_json = "1.0"

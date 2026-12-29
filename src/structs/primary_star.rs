@@ -53,10 +53,8 @@ pub fn luminosity(mass: f64) -> f64 {
 /// [Planetary_habitability](https://en.wikipedia.org/wiki/Planetary_habitability)
 pub fn ecosphere(luminosity: &f64, spectral_class: &SpectralClass) -> (f64, f64) {
     let (outer_normalized_flux_factor, inner_normalized_flux_factor) = match spectral_class {
-        // BrownDwarfs. For Y, L , T approzimation is used
-        SpectralClass::Rogue => (0.0, 0.0),
-        SpectralClass::Y => (0.0, 0.0),
-        SpectralClass::T => (0.05, 0.2),
+        // Brown dwarfs, approximated. Colder bodies take the values of class T.
+        SpectralClass::Rogue | SpectralClass::Y | SpectralClass::T => (0.05, 0.2),
         SpectralClass::L => (0.16, 0.7),
         // Main seq sun-like classes
         SpectralClass::M => (0.27, 1.05),
@@ -64,10 +62,8 @@ pub fn ecosphere(luminosity: &f64, spectral_class: &SpectralClass) -> (f64, f64)
         // Original values
         // SpectralClass::G => (0.48, 1.51),
         SpectralClass::G => (0.36, 1.41),
-        SpectralClass::F => (0.46, 1.9),
-        SpectralClass::A => (0.0, 0.0),
-        SpectralClass::B => (0.0, 0.0),
-        SpectralClass::O => (0.0, 0.0),
+        // Values for an F0 star of 7200 K, the hottest one Kasting, Whitmire and Reynolds (1993, Icarus 101, 108) modelled. Hotter stars take the same values.
+        SpectralClass::F | SpectralClass::A | SpectralClass::B | SpectralClass::O => (0.46, 1.9),
     };
     let min_ecosphere_radius = (luminosity / inner_normalized_flux_factor).sqrt();
     let max_ecosphere_radius = (luminosity / outer_normalized_flux_factor).sqrt();
@@ -106,16 +102,8 @@ pub fn bv_to_rgb(bv: f64) -> [f64; 3] {
     let mut r = 0.0;
     let mut g = 0.0;
     let mut b = 0.0;
-    let mut bv = bv;
+    let bv = bv.clamp(-0.4, 2.0);
     let mut t;
-
-    if bv < -0.4 {
-        bv = -0.4;
-    }
-
-    if bv > 2.0 {
-        bv = 2.0;
-    }
 
     if (-0.40..0.00).contains(&bv) {
         t = (bv + 0.40) / 0.40;
@@ -186,6 +174,31 @@ mod tests {
     fn check_sun_bv() {
         let bv_sun = bv_color_index(5601.0);
         assert_eq!(0.6, bv_sun);
+    }
+
+    #[test]
+    fn the_habitable_zone_is_finite_around_any_star() {
+        let mut outer = 0.0;
+        // Every class, from a rogue body to class O.
+        for mass in [
+            0.0005, 0.002, 0.006, 0.02, 0.1, 0.4, 0.8, 1.0, 1.3, 1.6, 1.8, 2.1, 5.0, 18.0, 60.0,
+        ] {
+            let star = PrimaryStar::new(mass);
+            assert!(
+                0.0 < star.ecosphere.0 && star.ecosphere.0 < star.ecosphere.1,
+                "{:?}",
+                star
+            );
+            assert!(
+                star.ecosphere.1.is_finite() && star.ecosphere.1 > outer,
+                "{:?}",
+                star
+            );
+            outer = star.ecosphere.1;
+            // In units of the distance where a planet gets Earth's sunlight.
+            let relative = outer / star.stellar_luminosity.sqrt();
+            assert!((1.4..4.5).contains(&relative), "{:?}", star);
+        }
     }
 
     // #[test]

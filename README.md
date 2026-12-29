@@ -1,144 +1,66 @@
-Accrete.rs
-========================
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Build Status](https://github.com/leonidgrr/accrete/actions/workflows/rust.yml/badge.svg)](https://github.com/leonidgrr/accrete/actions/workflows/rust.yml)
-[![Doc](https://docs.rs/accrete/badge.svg)](https://docs.rs/accrete)
-[![Crate](https://img.shields.io/crates/v/accrete.svg)](https://crates.io/crates/accrete)
-[![npm version](https://badge.fury.io/js/accrete-wasm.svg)](https://badge.fury.io/js/accrete-wasm)
+# accretionary
 
-Rust port of Accrete, planetary system generation algorithm. Based on 'Formation of Planetary Systems by Aggregation: A Computer Simulation' by Stephen H. Dole. Improved and extended by many talented people during past ~50 years ([good overview here](https://github.com/zakski/accrete-starform-stargen), also brief history below).
-This version of Accrete can be used for procedural generation of plausible planetary system.
+Generates planetary systems from a seed and a star: orbits, planets, moons and rings, with sizes,
+temperatures, air, water and ice.
 
-## Features
-- Planetary system generation from original Accrete.
-- Planet environment generation from Starform / Stargen.
-- Moons and rings generation.
-- Extended stellar and planetary data.
-- Stand-alone planet generation.
-- [Rust crate](https://crates.io/crates/accrete)
-- [NPM package](https://www.npmjs.com/package/accrete-wasm)
+**accretionary exists to update the science.** It is the successor to our work on
+**[LeonidGrr/accrete](https://github.com/LeonidGrr/accrete)**, the Rust crate we used to send pull
+requests to. accrete reimplements StarGen and the programs before it in Rust. accretionary starts
+from that code and moves on: it replaces formulas from the 1960s to 1980s with current published
+ones.
 
-## Generate planetary system
-Rust:
+- **Want the classic StarGen-style generator?** Use [accrete](https://github.com/LeonidGrr/accrete).
+- **Want planets that follow current research?** Use this one. Each formula should name a published
+  source or say plainly that it is a rule of thumb. It does not try to give the same planets as
+  accrete or StarGen.
+
+## Where it comes from
+
+accretionary forked from accrete 0.2.3 by Leonid Grebenshchikov, and keeps its git history and MIT
+license. accrete is itself a port of a line of programs that began with Stephen Dole's 1969 model
+and grew through Fogg, Burdick (Starform) and Burrows (StarGen). Those C programs have terms of
+their own, so none of their code is copied here.
+
+## Status
+
+The engine is accrete's, with the corrections below. The formulas have not been updated yet.
+
+| Different from accrete 0.2.3 | |
+|---|---|
+| Bodies without air, moons and gas giants | have a temperature |
+| Very hot stars and rogue bodies | give finite, positive values |
+| Rounding to 10 decimals | gone. In solar masses it turned most small bodies into nothing |
+| Semi-minor axis `b` | updated when bodies merge |
+| `events_log` | off unless you set it |
+| JavaScript bindings | behind the `wasm` feature, with no prebuilt package |
+| `wee_alloc` | removed; it is no longer maintained |
+
+## Use
+
 ```rust
-use accrete;
+use accretionary::Accrete;
 
-fn main() {
-    let u64_seed = 123;
-    let mut accrete = Accrete::new(u64_seed);
-    // To modify accrete configuration just change public field:
-    // accrete.stellar_mass = 1.5;
-    accrete.planetary_system();
-}
+let mut accrete = Accrete::new(123);
+accrete.stellar_mass = 0.9;
+let system = accrete.planetary_system();
+assert!(!system.planets.is_empty());
 ```
 
-Javascript:
-```javascript
-import init, { planetary_system } from 'accrete-wasm';
-async function run() {
-    await init();
-    const seed = 1;
-    const stellar_mass = 1;
-    const output = planetary_system(BigInt(seed), stellar_mass);
-}
-run();
+The same seed and settings give the same system. `Accrete::planet()` makes one planet from
+`planet_a`, `planet_e` and `planet_mass`; the settings are described on `Accrete`.
+
+```bash
+cargo run --example system -- 123 0.9   # print a system
+scripts/check.sh                        # format, lints, tests, docs
+GENERATE_FIXTURES=true cargo test       # rewrite the stored systems after a deliberate change
 ```
 
-Simple way to variate output is to change stellar mass. This accrete implementation is capable of generating planetary system for any stellar mass, but better (most realistic) results achieved for main sequence star class with primary star mass of 0.6 - 1.3 solar masses. Approximate stellar masses:
+## Sources of the model
 
-| Spectral class | W  | O  | B  | A | F   | G | K   | M   |
-|----------------|----|----|----|---|-----|---|-----|-----|
-| Stellar mass   | 40 | 30 | 10 | 3 | 1.5 | 1 | 0.7 | 0.4 |
+- Dole, S. H. (1969), *Formation of Planetary Systems by Aggregation: A Computer Simulation*, RAND P-4226
+- Dole, S. H. (1964), *Habitable Planets for Man*
+- Isaacman, R. and Sagan, C. (1977), *Computer simulations of planetary accretion dynamics*, Icarus 31, 510
+- Fogg, M. J. (1985), *Extra-solar planetary systems: a microcomputer simulation*, JBIS 38, 501
 
-### Configuration:
-
-**stellar_mass** - Primary star mass in solar masses.
-*Default: random f64 in a range of 0.6-1.3 (corresponds main sequence spectral classes of F-G-K)*
-
-**dust_density_coeff** - "A" in Dole's paper, recommended range according to Dole's paper is 0.00125-0.0015, aslo noted that binary stars produced by increasing coeff of dust density in cloud (Formation of Planetary Systems by Aggregation: A Computer Simulation by Stephen H. Dole).
-*Default: 0.0015*
-
-**k** - The dust-to-gas ratio 50-100 (dust/gas = K), gas = hydrogen and helium, dust = other. Recommended range: 50.0-100.0
-*Default: 50.0*
-
-**cloud_eccentricity** - Initial dust cloud cloud_eccentricity. Recommended range: 0.15-0.25.
-*Default: 0.20*
-
-**b** - Crit_mass coeff is used as threshold for planet to become gas giant. Recommended range: 1.0e-5 - 1.2e-5
-*Default: 1.2e-5*
-
-**post_accretion_intensity** - Amount of random planetesimals that will bomb planets of created system after accretion.
-*Default: 1000*
-
-## Generate planet
-
-Rust:
-```rust
-use accrete;
-
-fn main() {
-    let u64_seed = 123;
-    let mut accrete = Accrete::new(u64_seed);
-    // To modify accrete configuration just change public field:
-    // accrete.planet_mass = 2.5;
-    accrete.planet();
-}
-```
-
-Javascript:
-```javascript
-import init, { planet } from 'accrete-wasm';
-async function run() {
-    await init();
-    const seed = 1;
-    const stellar_mass = 1;
-    const output = planet(BigInt(seed), stellar_mass);
-}
-run();
-```
-
-### Configuration:
-**stellar_luminosity** - Primary star luminosity.
-*Default: 1.0*
-
-**stellar_mass** - Primary star mass in solar masses.
-*Default: 1.0*
-
-**a** - Planet orbital radius in AU.
-*Default: random f64 in a range of 0.3-50.0*
-
-**e** - Planet eccentricity
-*Default: f64 from random_eccentricity function*
-
-**mass** - Planet mass in Earth masses.
-*Default: Random f64 in a range 3.3467202125167E-10 - 500.0*
-
-**post_accretion_intensity** - Amount of random planetesimals that will bomb planet after accretion.
-*Default: 100*
-
-## [Check full examples](https://github.com/LeonidGrr/accrete/tree/master/examples)
-
-## Brief history
->Accrete's origin dates back to the late 60's when Stephen H. Dole published "Formation of Planetary Systems by Aggregation: A Computer Simulation". 
->Almost a decade later Carl Sagan and Richard Isaacson refined Dole's model -- which shortly thereafter was also implemented in FORTRAN, and again elaborately and academically published by Martin Fogg in his paper "Extra-Solar Planetary Systems".
->The late 80's came and Matt Burdick brought this priceless program to the masses (via Turbo Pascal and C). Since then, many versions of Accrete have popped up around the internet, adding varying degrees of planetary specifics – the most notable (and ingenious) being Jim Burrow's implementation StarGen.(c)
-
-## Papers
-- [Dole, Stephen H., Formation of Planetary Systems by Aggregation: A Computer Simulation.. Santa Monica, CA: RAND Corporation, 1969.](https://www.rand.org/pubs/papers/P4226.html)
-- [Dole, Stephen H., Habitable Planets for Man.](https://www.rand.org/content/dam/rand/pubs/commercial_books/2007/RAND_CB179-1.pdf)
-- [Isaacman, R., Sagan, C. Cornell University, Ithaca, N.Y., Computer Simulations of Planetary Accretion Dynamics Sensitivity to Initial Condition.](https://ui.adsabs.harvard.edu/abs/1977Icar...31..510I/abstract)
-- [Martyn J. Fogg, Extra Solar Planetary Systems A Microcomputer simulation.](https://www.academia.edu/4173808/Extra_Solar_Planetary_Systems_A_Microcomputer_Simulation)
-
-## Acknowledgements
-- Stephen H. Dole
-- Carl Sagan
-- Richard Isaacson
-- Martin Fogg
-- Matt Burdick
-- Ian Burrell
-- [Jim Burrows](http://www.eldacur.com/~brons/NerdCorner/StarGen/StarGen.html)
-- [Zakski](https://github.com/zakski/accrete-starform-stargen)
-- [Tmanderson](https://github.com/tmanderson/Accrete.js)
-- [Kbingman](https://github.com/kbingman/accretejs)
-- [Calebrob6](https://github.com/calebrob6/accrete)
-- Many other good people!
+accrete's own acknowledgements also name Ian Burrell, Carl Burke, Zakski, Tmanderson, Kbingman and
+Calebrob6.

@@ -63,7 +63,8 @@ pub fn accrete_dust(
             );
         }
 
-        if !((new_mass - *mass) >= (0.0001 * *mass)) {
+        // The first test stops the loop if the mass is ever not a number.
+        if new_mass.is_nan() || new_mass - *mass < 0.0001 * *mass {
             break;
         }
     }

@@ -310,7 +310,7 @@ pub fn planetesimals_intersect(
                 rng,
                 events_log.as_deref_mut(),
             );
-            moons_to_rings(prev_p, events_log.as_deref_mut());
+            moons_to_rings(prev_p, events_log);
         }
     }
 }
@@ -355,9 +355,10 @@ fn coalesce_two_planets(
     let new_eccn = term4.abs().sqrt();
     let mut coalesced = a.clone();
 
-    coalesced.mass = float_to_precision(new_mass);
+    coalesced.mass = new_mass;
     coalesced.a = new_axis;
     coalesced.e = new_eccn;
+    coalesced.b = semi_minor_axis(new_axis, new_eccn);
     coalesced.is_gas_giant = a.is_gas_giant || b.is_gas_giant;
     coalesced.radius = kothari_radius(
         &coalesced.mass,
@@ -397,8 +398,8 @@ fn capture_moon(
     let term3 = (term1 + term2) / (new_mass * new_axis.sqrt());
     let term4 = 1.0 - term3.powf(2.0);
     let new_eccn = term4.abs().sqrt();
-    planet.a = float_to_precision(new_axis);
-    planet.e = float_to_precision(new_eccn);
+    planet.a = new_axis;
+    planet.e = new_eccn;
     planet.b = semi_minor_axis(planet.a, planet.e);
     planet.distance_to_primary_star = new_axis;
     planet.hill_sphere = hill_sphere_au(&planet.a, &planet.e, &planet.mass, stellar_mass);
@@ -453,4 +454,40 @@ fn outermost_planet(stellar_mass_ratio: &f64) -> f64 {
 
 fn innermost_planet(stellar_mass_ratio: &f64) -> f64 {
     0.3 * stellar_mass_ratio.powf(0.33)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::consts::KM_PER_AU;
+    use rand_chacha::ChaCha8Rng;
+
+    fn body(a: f64, mass: f64, radius: f64) -> Planetesimal {
+        let mut body = Planetesimal::new(&0.3, &50.0, &mut ChaCha8Rng::seed_from_u64(1));
+        body.a = a;
+        body.e = 0.0;
+        body.mass = mass;
+        body.radius = radius;
+        body
+    }
+
+    /// Whether an Earth and a body of the Moon's mass and radius, this far apart, collide.
+    fn collide(distance_km: f64) -> [bool; 2] {
+        let earth = body(1.0, 3.0e-6, 6371.0);
+        let moon = body(1.0 + distance_km / KM_PER_AU, 3.7e-8, 1737.0);
+        // In either order.
+        [(&earth, &moon), (&moon, &earth)].map(|(first, second)| {
+            let (mut p, mut prev_p) = (first.clone(), second.clone());
+            let mut rng = ChaCha8Rng::seed_from_u64(1);
+            planetesimals_intersect(&mut p, &mut prev_p, &1.0, &1.0, &mut rng, None);
+            prev_p.has_collision
+        })
+    }
+
+    #[test]
+    fn bodies_collide_within_twice_the_roche_limit_of_the_smaller_one() {
+        // The limit is about 9500 km. With the larger body's radius it would be about 35,000 km.
+        assert_eq!(collide(15_000.0), [true, true]);
+        assert_eq!(collide(30_000.0), [false, false]);
+    }
 }

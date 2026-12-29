@@ -1,21 +1,5 @@
 use crate::consts::*;
-use rand::{distributions::Alphanumeric, Rng, RngCore};
-
-// wee_alloc is a WASM code-size allocator that never returns freed pages to the
-// OS on native targets. Gate both the extern and the global_allocator on wasm32
-// so native builds use the system allocator (glibc malloc), which reclaims pages
-// normally and avoids unbounded RSS growth in batch pipelines.
-#[cfg(all(feature = "wee_alloc", target_arch = "wasm32"))]
-extern crate wee_alloc;
-
-#[cfg(all(feature = "wee_alloc", target_arch = "wasm32"))]
-#[global_allocator]
-static ALLOC: wee_alloc::WeeAlloc = wee_alloc::WeeAlloc::INIT;
-
-pub fn set_panic_hook() {
-    #[cfg(feature = "console_error_panic_hook")]
-    console_error_panic_hook::set_once();
-}
+use rand::{Rng, RngCore, distributions::Alphanumeric};
 
 pub fn random_id(rng: &mut dyn RngCore) -> String {
     rng.sample_iter(&Alphanumeric)
@@ -62,8 +46,7 @@ pub fn aphelion_distance(radius: &f64, eccentricity: &f64) -> f64 {
 
 pub fn random_eccentricity(rng: &mut dyn RngCore) -> f64 {
     let random: f64 = rng.gen_range(0.0..1.0);
-    let e = 1.0 - (1.0 - random).powf(ECCENTRICITY_COEFF);
-    float_to_precision(e)
+    1.0 - (1.0 - random).powf(ECCENTRICITY_COEFF)
 }
 
 /// Roche limit for planet / moon system in AU. Moon radius passes in AU, masses in solar mass.
@@ -78,20 +61,16 @@ pub fn hill_sphere_au(
     planet_mass: &f64,
     stellar_mass: &f64,
 ) -> f64 {
-    let hill_sphere =
-        planet_axis * (1.0 - planet_eccn) * (planet_mass / (3.0 * stellar_mass)).powf(1.0 / 3.0);
-    float_to_precision(hill_sphere)
+    planet_axis * (1.0 - planet_eccn) * (planet_mass / (3.0 * stellar_mass)).powf(1.0 / 3.0)
 }
 
 /// Clearing neightbourhood around planets orbit Margot's П discriminant (masses in solar mass, axis untiless)
-/// https://en.wikipedia.org/wiki/Clearing_the_neighbourhood
+/// <https://en.wikipedia.org/wiki/Clearing_the_neighbourhood>
 pub fn clearing_neightbourhood(planet_mass: &f64, planet_axis: &f64, stellar_mass: &f64) -> f64 {
     let planet_mass_earth_mass = planet_mass * EARTH_MASSES_PER_SOLAR_MASS;
     // Coeff depends on extent of clearing required and parents star lifetime (~10 billion years for main-seq)
     let k = 807.0;
-    let orbit_clearing =
-        (planet_mass_earth_mass / (stellar_mass.powf(5.0 / 2.0) * planet_axis.powf(9.0 / 8.0))) * k;
-    float_to_precision(orbit_clearing)
+    (planet_mass_earth_mass / (stellar_mass.powf(5.0 / 2.0) * planet_axis.powf(9.0 / 8.0))) * k
 }
 
 /// Orbital radius is in AU, eccentricity is unitless, and the stellar luminosity ratio is with respect to the sun.
@@ -107,25 +86,9 @@ pub fn critical_limit(
     b * temp.powf(-0.75)
 }
 
-pub fn float_to_precision(value: f64) -> f64 {
-    let formatted = format!("{:.10}", value);
-    formatted
-        .parse::<f64>()
-        .expect("Failed to parse f64 with precision.")
-}
-
-pub fn semi_major_axis(
-    planetesimal_inner_bound: f64,
-    planetesimal_outer_bound: f64,
-    rng: &mut dyn RngCore,
-) -> f64 {
-    let a = rng.gen_range(planetesimal_inner_bound..planetesimal_outer_bound);
-    float_to_precision(a)
-}
-
+/// Semi-minor axis of an orbit, in the units of `a`.
 pub fn semi_minor_axis(a: f64, e: f64) -> f64 {
-    let b = a * (1.0 - e.powf(2.0)).sqrt();
-    float_to_precision(b)
+    a * (1.0 - e.powf(2.0)).sqrt()
 }
 
 #[cfg(test)]

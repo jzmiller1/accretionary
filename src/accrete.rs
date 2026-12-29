@@ -43,11 +43,9 @@ use serde::{Deserialize, Serialize};
 /// *Default: 1.0*
 ///
 /// **events_log** - Optional event log. Set to `Some(vec![])` to record state-transition
-/// events (planet creation, coalescence, capture, bombardment, etc.); set to `None` to
-/// disable event recording entirely. Disabling skips deep clones of `System` /
-/// `Planetesimal` / `DustBands` / `Ring` on every state transition — recommended for
-/// high-volume batch workloads (`post_accretion_intensity` × N_planets clones avoided).
-/// *Default: Some(vec![]) — event recording on; opt out by assigning None.*
+/// events (planet creation, coalescence, capture, bombardment, etc.). Recording clones the
+/// system, body or dust bands at every step, so it is off by default.
+/// *Default: None*
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Accrete {
     pub stellar_mass: f64,
@@ -85,7 +83,7 @@ impl Default for Accrete {
             planet_e,
             planet_mass,
             rng,
-            events_log: Some(vec![]),
+            events_log: None,
         }
     }
 }
@@ -111,7 +109,7 @@ impl Accrete {
             planet_e,
             planet_mass,
             rng,
-            events_log: Some(vec![]),
+            events_log: None,
         }
     }
 

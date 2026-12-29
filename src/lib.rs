@@ -1,3 +1,6 @@
+//! Planetary system generation from a seed and a star.
+//!
+//! Descended from [accrete](https://github.com/LeonidGrr/accrete); see the README.
 #![deny(
     missing_copy_implementations,
     trivial_casts,
@@ -14,6 +17,7 @@ pub mod enviro;
 pub mod events_log;
 pub mod structs;
 pub mod utils;
+#[cfg(feature = "wasm")]
 pub mod wasm;
 
 pub use crate::accrete::Accrete;
@@ -22,6 +26,11 @@ pub use structs::Planetesimal;
 pub use structs::PrimaryStar;
 pub use structs::Ring;
 pub use structs::System;
+
+/// Compiles the examples in the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
 
 #[cfg(test)]
 mod tests {
@@ -50,8 +59,7 @@ mod tests {
             write_to_file(&format!("{:?}", accrete.planetary_system()), path)
                 .expect("Failed to write fixture");
         }
-        let fixture = read_file(path);
-        fixture
+        read_file(path)
     }
 
     #[test]

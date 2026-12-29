@@ -98,7 +98,7 @@ impl AccreteState {
             }
             AccreteEvent::PostAccretionStarted(_) => (),
             AccreteEvent::PlanetarySystemComplete(_, system) => {
-                assert_eq!(format!("{:?}", &self.system), format!("{:?}", system))
+                assert_eq!(format!("{:?}", self.system), format!("{:?}", system))
             }
             AccreteEvent::None => (),
         }

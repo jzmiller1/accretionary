@@ -17,8 +17,7 @@ pub fn orbital_zone(luminosity: &f64, distance_to_primary_star: f64) -> i32 {
 /// The mass is in units of solar masses, and the density is in units of grams/cc. The radius returned is in units of km.
 pub fn volume_radius(mass: &f64, density: &f64) -> f64 {
     let volume = mass * SOLAR_MASS_IN_GRAMS / density;
-    let radius = ((3.0 * volume) / (4.0 * PI)).powf(0.33) / CM_PER_KM;
-    float_to_precision(radius)
+    ((3.0 * volume) / (4.0 * PI)).powf(0.33) / CM_PER_KM
 }
 
 /// Returns the radius of the planet in kilometers.
@@ -68,7 +67,7 @@ pub fn kothari_radius(mass: &f64, giant: &bool, zone: &i32) -> f64 {
     temp = (temp * mass.powf(1.0 / 3.0)) / CM_PER_KM;
     temp /= JIMS_FUDGE;
 
-    float_to_precision(temp)
+    temp
 }
 
 /// The mass passed in is in units of solar masses, and the orbital radius is in units of AU. The density is returned in units of grams/cc.
@@ -81,27 +80,24 @@ pub fn empirical_density(
     let mut density = (mass * EARTH_MASSES_PER_SOLAR_MASS).powf(1.0 / 8.0);
     density *= (ecosphere_radius / distance_to_primary_star).powf(0.25);
 
-    let density = match is_gas_giant {
+    match is_gas_giant {
         true => density * 1.2,
         false => density * 5.5,
-    };
-
-    float_to_precision(density)
+    }
 }
 
 /// The mass passed in is in units of solar masses, and the equatorial radius is in km. The density is returned in units of grams/cc.
 pub fn volume_density(mass: &f64, equat_radius: &f64) -> f64 {
     let equat_radius = equat_radius * CM_PER_KM;
     let volume = (4.0 * PI * equat_radius.powf(3.0)) / 3.0;
-    let density = mass * SOLAR_MASS_IN_GRAMS / volume;
-    float_to_precision(density)
+    mass * SOLAR_MASS_IN_GRAMS / volume
 }
 
 /// Separation - Units of AU between the masses returns the period of an entire xorbit in Earth days.
 pub fn period(separation: &f64, small_mass: &f64, large_mass: &f64) -> f64 {
     let period_in_years = (separation.powf(3.0) / (small_mass + large_mass)).sqrt();
     // period_in_years * planet.days_in_year
-    float_to_precision(period_in_years * DAYS_IN_A_YEAR)
+    period_in_years * DAYS_IN_A_YEAR
 }
 
 /// Fogg's information for this routine came from Dole "Habitable Planets for Man", Blaisdell Publishing Company, NY, 1964. From this, he came up with his eq.12, which is the equation for the base_angular_velocity below.
@@ -148,15 +144,14 @@ pub fn day_length(planet: &mut Planetesimal, stellar_mass: &f64, age: &f64) -> f
             return year_in_hours;
         }
     }
-
-    float_to_precision(day_in_hours)
+    day_in_hours
 }
 
 /// The orbital radius is expected in units of Astronomical Units (AU).
 /// Inclination is returned in units of degrees.
 pub fn inclination(orbital_radius: &f64, rng: &mut dyn RngCore) -> f64 {
     let inclination = orbital_radius.powf(0.2) * about(EARTH_AXIAL_TILT, 0.4, rng);
-    float_to_precision(inclination % 360.0)
+    inclination % 360.0
 }
 
 /// This function implements the escape velocity calculation. Note that it appears that Fogg's eq.15 is i/ncorrect.
@@ -164,37 +159,32 @@ pub fn inclination(orbital_radius: &f64, rng: &mut dyn RngCore) -> f64 {
 pub fn escape_vel(mass: &f64, radius: &f64) -> f64 {
     let mass_in_grams = mass * SOLAR_MASS_IN_GRAMS;
     let radius_in_cm = radius * CM_PER_KM;
-    let escape_vel = (2.0 * GRAV_CONSTANT * mass_in_grams / radius_in_cm).sqrt();
-    float_to_precision(escape_vel)
+    (2.0 * GRAV_CONSTANT * mass_in_grams / radius_in_cm).sqrt()
 }
 
 /// This is Fogg's eq.16. The molecular weight (usually assumed to be N2) is used as the basis of the Root Mean Square velocity of the molecule or atom. The velocity returned is in cm/sec.
 pub fn rms_vel(molecular_weight: &f64, orbital_radius: &f64) -> f64 {
     let exospheric_temp = EARTH_EXOSPHERE_TEMP / orbital_radius.powf(2.0);
-    let rms_vel =
-        ((3.0 * MOLAR_GAS_CONST * exospheric_temp) / molecular_weight).sqrt() * CM_PER_METER;
-    float_to_precision(rms_vel)
+    ((3.0 * MOLAR_GAS_CONST * exospheric_temp) / molecular_weight).sqrt() * CM_PER_METER
 }
 
 /// This function returns the smallest molecular weight retained by the body, which is useful for determining the atmosphere composition. Orbital radius is in A.U.(ie: in units of the earth's orbital radius), mass is in units of solar masses, and equatorial radius is in units of kilometers.
 pub fn molecule_limit(mass: &f64, equatorial_radius: &f64) -> f64 {
     let escape_velocity = escape_vel(mass, equatorial_radius);
-    let molecule_weight = 3.0
-        * (GAS_RETENTION_THRESHOLD * CM_PER_METER).powf(2.0)
+    3.0 * (GAS_RETENTION_THRESHOLD * CM_PER_METER).powf(2.0)
         * MOLAR_GAS_CONST
         * EARTH_EXOSPHERE_TEMP
-        / escape_velocity.powf(2.0);
-    float_to_precision(molecule_weight)
+        / escape_velocity.powf(2.0)
 }
 
 /// This function calculates the surface acceleration of a planet. The mass is in units of solar masses, the radius in terms of km, and the acceleration is returned in units of cm/sec2.
 pub fn acceleration(mass: &f64, radius: &f64) -> f64 {
-    float_to_precision(GRAV_CONSTANT * mass * SOLAR_MASS_IN_GRAMS / (radius * CM_PER_KM).powf(2.0))
+    GRAV_CONSTANT * mass * SOLAR_MASS_IN_GRAMS / (radius * CM_PER_KM).powf(2.0)
 }
 
 /// This function calculates the surface gravity of a planet. The acceleration is in units of cm/sec2, and the gravity is returned in units of Earth gravities.
 pub fn gravity(acceleration: &f64) -> f64 {
-    float_to_precision(acceleration / EARTH_ACCELERATION)
+    acceleration / EARTH_ACCELERATION
 }
 
 /// Note that if the orbital radius of the planet is greater than or equal to R_inner, 99% of it's volatiles are assumed to have been deposited in surface reservoirs (otherwise, it suffers from the greenhouse effect).
@@ -231,9 +221,10 @@ pub fn vol_inventory(
         _ => 10.0,
     };
 
-    let mass_in_earth_units = float_to_precision(mass * EARTH_MASSES_PER_SOLAR_MASS);
+    let mass_in_earth_units = mass * EARTH_MASSES_PER_SOLAR_MASS;
     let temp1 = proportion_const * mass_in_earth_units / stellar_mass;
-    let temp2 = about(temp1, 0.2, rng);
+    // The flat variation can take a small inventory below zero, which leaves no gas.
+    let temp2 = about(temp1, 0.2, rng).max(0.0);
 
     if *greenhouse_effect {
         return temp2;
@@ -293,7 +284,7 @@ pub fn cloud_fraction(
     fraction
 }
 
-/// Given the surface temperature of a planet (in Kelvin), this function returns the fraction of the planet's surface covered by ice. This is Fogg's eq.24. See Hart[24] in Icarus vol.33, p.28 for an explanation.
+/// Given the surface temperature of a planet (in Kelvin), this function returns the fraction of the planet's surface covered by ice. This is Fogg's eq.24. See Hart in Icarus vol.33, p.28 for an explanation.
 pub fn ice_fraction(hydrosphere_fraction: &f64, surface_temp_kelvin: &f64) -> f64 {
     let surface_temp_kelvin = match *surface_temp_kelvin > 328.0 {
         true => 328.0,
@@ -418,7 +409,7 @@ pub fn opacity(molecular_weight: f64, surface_pressure_bar: f64) -> f64 {
 
 /// Convert solar mass to Earth mass
 pub fn get_earth_mass(mass: f64) -> f64 {
-    float_to_precision(mass * EARTH_MASSES_PER_SOLAR_MASS)
+    mass * EARTH_MASSES_PER_SOLAR_MASS
 }
 
 /// The temperature calculated is in degrees Kelvin.
@@ -426,7 +417,7 @@ pub fn iterate_surface_temp(
     planet: &mut Planetesimal,
     ecosphere_radius: &f64,
     rng: &mut dyn RngCore,
-) {
+) -> f64 {
     let mut albedo = 0.0;
     let mut water = 0.0;
     let mut clouds = 0.0;
@@ -465,7 +456,8 @@ pub fn iterate_surface_temp(
     planet.cloud_cover = clouds;
     planet.ice_cover = ice;
     planet.albedo = albedo;
-    planet.surface_temp_kelvin = float_to_precision(surface_temp_kelvin);
+    planet.surface_temp_kelvin = surface_temp_kelvin;
+    surface_temp_kelvin
 }
 
 /// Sets the temperature, albedo and ice of a rocky body without air, from the starlight it absorbs and radiates away again over its whole surface. The luminosity is in solar units, the distance from the star in AU. Draws no random numbers.
@@ -483,8 +475,7 @@ pub fn airless_surface_temp(planet: &mut Planetesimal, luminosity: &f64, star_di
     } else {
         AIRLESS_ROCKY_ALBEDO
     };
-    planet.surface_temp_kelvin =
-        float_to_precision(eff_temp(&luminosity.sqrt(), star_distance, &planet.albedo));
+    planet.surface_temp_kelvin = eff_temp(&luminosity.sqrt(), star_distance, &planet.albedo);
 }
 
 /// A body is tidally locked when it turns once per orbit. The day length is in hours, the orbital period in Earth days.
@@ -504,7 +495,7 @@ fn soft(v: &f64, max: &f64, min: &f64) -> f64 {
     (lim(2.0 * dv / dm - 1.0) + 1.0) / 2.0 * dm + min
 }
 
-/// Sets the average day and night temperatures, and the hottest and coldest of the year.
+/// Sets the average day and night temperatures (StarGen's `high_temp` and `low_temp`), and the hottest and coldest of the year.
 pub fn get_day_night_temp_kelvin(planet: &mut Planetesimal) {
     let Planetesimal {
         surface_pressure_bar,
@@ -522,8 +513,8 @@ pub fn get_day_night_temp_kelvin(planet: &mut Planetesimal) {
     let ml = (1.0 - daymod).powf(pressmod);
     let hi = mh * *surface_temp_kelvin;
     let mut lo = ml * *surface_temp_kelvin;
-    let sh = hi + ((100.0 + hi) * tiltmod).powf((ppmod).sqrt());
-    let mut wl = lo - ((150.0 + lo) * tiltmod).powf((ppmod).sqrt());
+    let sh = hi + ((100.0 + hi) * tiltmod).powf(ppmod.sqrt());
+    let wl = (lo - ((150.0 + lo) * tiltmod).powf(ppmod.sqrt())).max(0.0);
     let max = *surface_temp_kelvin + surface_temp_kelvin.sqrt() * 10.0;
     let min = *surface_temp_kelvin / (*day_hours + 24.0).sqrt();
 
@@ -531,22 +522,16 @@ pub fn get_day_night_temp_kelvin(planet: &mut Planetesimal) {
         lo = min;
     }
 
-    if wl < 0.0 {
-        wl = 0.0;
-    }
-
     let high_temp = soft(&hi, &max, &min);
     let low_temp = soft(&lo, &max, &min);
+
     let max_temp = soft(&sh, &max, &min);
     let min_temp = soft(&wl, &max, &min);
 
-    // A planet without air has no surface temperature to start from, and stays at 0.
-    if high_temp.is_finite() && low_temp.is_finite() {
-        planet.day_temp_kelvin = float_to_precision(high_temp);
-        planet.night_temp_kelvin = float_to_precision(low_temp);
-    }
-    planet.max_temp_kelvin = float_to_precision(max_temp);
-    planet.min_temp_kelvin = float_to_precision(min_temp);
+    planet.day_temp_kelvin = high_temp;
+    planet.night_temp_kelvin = low_temp;
+    planet.max_temp_kelvin = max_temp;
+    planet.min_temp_kelvin = min_temp;
 }
 
 #[cfg(test)]
@@ -673,17 +658,21 @@ mod tests {
     }
 
     #[test]
-    fn day_and_night_are_set_when_close_to_the_yearly_extremes() {
-        // On its side, a planet's seasons add little to this formula, so the extremes are close to the averages.
+    fn day_and_night_differ_little_on_a_planet_that_turns_fast() {
         let mut planet = body(1.0, 0.0, EARTH_MASS_IN_GRAMS, 6378.0, EARTH_DENSITY, 1.0);
         planet.surface_temp_kelvin = 288.0;
         planet.surface_pressure_bar = 1.0;
-        planet.axial_tilt = 90.0;
-        planet.day_hours = 24.0;
-        get_day_night_temp_kelvin(&mut planet);
-        assert!((planet.max_temp_kelvin - planet.day_temp_kelvin).abs() < 10.0);
-        assert!(planet.day_temp_kelvin > 288.0);
-        assert!(planet.night_temp_kelvin > 200.0 && planet.night_temp_kelvin < 288.0);
+        let mut day_and_night = |hours: f64| {
+            planet.day_hours = hours;
+            get_day_night_temp_kelvin(&mut planet);
+            (planet.day_temp_kelvin, planet.night_temp_kelvin)
+        };
+        let (day, night) = day_and_night(24.0);
+        assert!(day > 288.0 && night < 288.0, "{} / {} K", day, night);
+        assert!(day - night < 30.0, "{} / {} K", day, night);
+
+        let (slow_day, slow_night) = day_and_night(4000.0);
+        assert!(slow_day > day && slow_night < night);
     }
 
     #[test]
@@ -777,37 +766,78 @@ mod tests {
 
     #[test]
     fn generated_bodies_have_real_temperatures_around_any_star() {
-        for (seed, mass) in [
-            (1, 0.1),
-            (2, 0.3),
-            (3, 0.8),
-            (4, 1.0),
-            (5, 1.3),
-            (6, 2.1),
-            (7, 18.0),
+        let (mut giants, mut airy) = (0, 0);
+        for mass in [
+            0.1, 0.2, 0.4, 0.8, 1.0, 1.3, 1.6, 1.8, 2.1, 5.0, 18.0, 40.0, 60.0,
         ] {
-            let mut accrete = crate::Accrete::new(seed);
-            accrete.stellar_mass = mass;
-            let system = accrete.planetary_system();
-            let bodies = system
-                .planets
-                .iter()
-                .flat_map(|p| std::iter::once(p).chain(&p.moons));
-            for b in bodies {
-                let checked = match (b.is_gas_giant, b.surface_pressure_bar == 0.0) {
-                    // Around stars hotter than class F a giant's size, and so its day, is not a number.
-                    (true, _) => vec![b.surface_temp_kelvin],
-                    (_, true) => vec![
-                        b.surface_temp_kelvin,
-                        b.day_temp_kelvin,
-                        b.night_temp_kelvin,
-                    ],
-                    _ => continue,
-                };
-                for temp in checked {
-                    assert!(temp > 0.0 && temp < 5000.0, "star {}: {} K", mass, temp);
+            for seed in 0..12 {
+                let mut accrete = crate::Accrete::new(seed);
+                accrete.stellar_mass = mass;
+                let system = accrete.planetary_system();
+                let earth_light = system.primary_star.stellar_luminosity.sqrt();
+                for planet in &system.planets {
+                    // What a black body at the planet's distance would have.
+                    let black = eff_temp(&earth_light, &planet.a, &0.0);
+                    for b in std::iter::once(planet).chain(&planet.moons) {
+                        let hot = b.is_gas_giant && planet.a < 0.1 * earth_light;
+                        giants += usize::from(b.is_gas_giant);
+                        airy += usize::from(!b.is_gas_giant && b.surface_pressure_bar > 0.0);
+                        for temp in [
+                            b.surface_temp_kelvin,
+                            b.day_temp_kelvin,
+                            b.night_temp_kelvin,
+                        ] {
+                            assert!(
+                                temp > 0.0 && temp < 3.0 * black,
+                                "star {}: {} K, black body {} K",
+                                mass,
+                                temp,
+                                black
+                            );
+                        }
+                        for size in [
+                            b.radius,
+                            b.density,
+                            b.day_hours,
+                            b.escape_velocity,
+                            b.surface_accel,
+                        ] {
+                            assert!(size > 0.0 && size.is_finite(), "star {}: {:?}", mass, b);
+                        }
+                        // The density formula makes giants very close to a bright star too dense.
+                        if b.is_gas_giant && !hot {
+                            assert!(
+                                (0.2..10.0).contains(&b.density),
+                                "star {}: {} g/cc",
+                                mass,
+                                b.density
+                            );
+                        }
+                        assert!(
+                            b.surface_pressure_bar >= 0.0,
+                            "star {}: {} bar",
+                            mass,
+                            b.surface_pressure_bar
+                        );
+                    }
                 }
             }
+        }
+        assert!(
+            giants > 100 && airy > 100,
+            "{} giants, {} with air",
+            giants,
+            airy
+        );
+    }
+
+    #[test]
+    fn a_tiny_gas_inventory_is_never_negative() {
+        let mut rng = ChaCha8Rng::seed_from_u64(1);
+        let mass = 0.007 / EARTH_MASSES_PER_SOLAR_MASS;
+        for _ in 0..200 {
+            let gas = vol_inventory(&mass, &10.0, &1.0, &60.0, &3, &false, &mut rng);
+            assert!(gas >= 0.0, "{}", gas);
         }
     }
 }

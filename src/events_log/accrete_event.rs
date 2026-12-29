@@ -1,4 +1,4 @@
-use crate::{structs::dust::DustBands, Planetesimal, Ring, System};
+use crate::{Planetesimal, Ring, System, structs::dust::DustBands};
 use serde::{Deserialize, Serialize};
 
 pub type AccreteEvents = Vec<AccreteEvent>;

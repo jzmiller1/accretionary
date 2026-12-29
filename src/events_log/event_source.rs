@@ -1,5 +1,5 @@
 use super::accrete_event::{AccreteEvent, AccreteEvents};
-use crate::{structs::dust::DustBands, Planetesimal, Ring, System};
+use crate::{Planetesimal, Ring, System, structs::dust::DustBands};
 
 pub trait EventSource: Clone {
     fn event(&self, _event_type: &str, _events_log: Option<&mut AccreteEvents>) {}

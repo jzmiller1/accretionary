@@ -79,7 +79,7 @@ impl Planetesimal {
         planetesimal_outer_bound: &f64,
         rng: &mut dyn RngCore,
     ) -> Self {
-        let a = semi_major_axis(*planetesimal_inner_bound, *planetesimal_outer_bound, rng);
+        let a = rng.gen_range(*planetesimal_inner_bound..*planetesimal_outer_bound);
         let e = random_eccentricity(rng);
         let b = semi_minor_axis(a, e);
         let id = random_id(rng);
@@ -238,11 +238,8 @@ impl Planetesimal {
             self.hydrosphere = INCREDIBLY_LARGE_NUMBER;
             self.albedo = about(GAS_GIANT_ALBEDO, 0.1, rng);
             // Without a surface, the temperature is that of the clouds in the star's light.
-            self.surface_temp_kelvin = float_to_precision(eff_temp(
-                &stellar_luminosity.sqrt(),
-                &star_distance,
-                &self.albedo,
-            ));
+            self.surface_temp_kelvin =
+                eff_temp(&stellar_luminosity.sqrt(), &star_distance, &self.albedo);
         } else {
             self.surface_grav = gravity(&self.surface_accel);
             self.greenhouse_effect = greenhouse(
@@ -278,9 +275,9 @@ impl Planetesimal {
 
         self.hill_sphere = hill_sphere_au(&self.a, &self.e, &self.mass, stellar_mass);
         self.earth_masses = get_earth_mass(self.mass);
-        self.earth_radii = float_to_precision(self.radius / EARTH_RADIUS_IN_KM);
+        self.earth_radii = self.radius / EARTH_RADIUS_IN_KM;
         self.length_of_year = self.orbital_period_days / 365.25;
-        self.escape_velocity_km_per_sec = float_to_precision(self.escape_velocity / CM_PER_KM);
+        self.escape_velocity_km_per_sec = self.escape_velocity / CM_PER_KM;
         self.is_tidally_locked = check_tidal_lock(self.day_hours, self.orbital_period_days);
 
         // Probability of planet have a tectonic activity:
@@ -307,8 +304,7 @@ impl Planetesimal {
     ) -> Self {
         let mut random_body =
             Planetesimal::new(planetesimal_inner_bound, planetesimal_outer_bound, rng);
-        random_body.mass =
-            float_to_precision(rng.gen_range(PLANETESIMAL_MASS..PROTOPLANET_MASS * 1.0e5));
+        random_body.mass = rng.gen_range(PLANETESIMAL_MASS..PROTOPLANET_MASS * 1.0e5);
         random_body.orbit_zone = 3;
         random_body.radius = kothari_radius(
             &random_body.mass,
