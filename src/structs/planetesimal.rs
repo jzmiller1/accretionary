@@ -331,14 +331,11 @@ impl Planetesimal {
         rng: &mut dyn RngCore,
         mut events_log: Option<&mut AccreteEvents>,
     ) -> Planetesimal {
-        let PrimaryStar {
-            stellar_luminosity,
-            stellar_mass,
-            ..
-        } = star;
+        let stellar_mass = &star.stellar_mass;
+        let formation_luminosity = &star.formation_luminosity();
 
         let mut is_gas_giant = false;
-        let crit_mass = critical_limit(&B, &a, &e, stellar_luminosity);
+        let crit_mass = critical_limit(&B, &a, &e, formation_luminosity);
         if mass > crit_mass {
             is_gas_giant = true;
         }
@@ -408,7 +405,7 @@ impl Planetesimal {
             planetesimals_intersect(
                 &mut outer_body,
                 &mut random_planet,
-                stellar_luminosity,
+                formation_luminosity,
                 stellar_mass,
                 rng,
                 events_log.as_deref_mut(),

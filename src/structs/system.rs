@@ -74,11 +74,8 @@ impl System {
             dust_left,
             ..
         } = self;
-        let PrimaryStar {
-            stellar_mass,
-            stellar_luminosity,
-            ..
-        } = primary_star;
+        let stellar_mass = &primary_star.stellar_mass;
+        let stellar_luminosity = &primary_star.formation_luminosity();
 
         while *dust_left {
             let mut p = Planetesimal::new(planetesimal_inner_bound, planetesimal_outer_bound, rng);
@@ -180,7 +177,7 @@ impl System {
             planetesimals_intersect(
                 &mut outer_body,
                 p,
-                &primary_star.stellar_luminosity,
+                &primary_star.formation_luminosity(),
                 &primary_star.stellar_mass,
                 rng,
                 events_log.as_deref_mut(),
@@ -374,9 +371,6 @@ fn coalesce_two_planets(
     coalesced
 }
 
-/// Larger planetsimal capture smaller as moon. Takes ownership of both
-/// bodies and modifies the larger (`planet`) in place — only the smaller
-/// body's id String is cloned (for the event message), not the struct.
 /// The widest orbit, in AU, on which a moon of this eccentricity stays with the planet.
 ///
 /// Domingos, Winter and Yokoyama (2006), MNRAS 373, 1227, for moons that go round the way the planet
@@ -393,6 +387,9 @@ pub fn lose_far_moons(planet: &mut Planetesimal, stellar_mass: &f64) {
     planet.moons = moons;
 }
 
+/// Larger planetsimal capture smaller as moon. Takes ownership of both
+/// bodies and modifies the larger (`planet`) in place — only the smaller
+/// body's id String is cloned (for the event message), not the struct.
 fn capture_moon(
     mut planet: Planetesimal,
     mut moon: Planetesimal,
