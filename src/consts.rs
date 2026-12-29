@@ -90,7 +90,7 @@ pub const HOURS_PER_DAY: f64 = 24.0;
 pub const MAX_SYSTEM_AGE: f64 = 6.0e9;
 
 /// Units of bars. Thinner gas is counted as none: it neither warms a surface. Mars has 0.006.
-pub const THINNEST_AIR: f64 = 1.0e-4;
+pub const THINNEST_AIR: f64 = 1.0e-3;
 
 pub const CM_PER_AU: f64 = 1.495978707E13;
 pub const CM_PER_KM: f64 = 1.0E5;

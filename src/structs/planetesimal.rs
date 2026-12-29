@@ -44,7 +44,9 @@ pub struct Planetesimal {
     pub day_hours: f64,
     pub length_of_year: f64,
     pub molecule_weight: f64,
+    /// Gas for the body's mass, where Earth has about 1000.
     pub volatile_gas_inventory: f64,
+    /// Too much starlight for oceans, as on Venus.
     pub greenhouse_effect: bool,
     pub albedo: f64,
     pub is_tidally_locked: bool,
@@ -200,7 +202,7 @@ impl Planetesimal {
     ) {
         let PrimaryStar {
             stellar_luminosity,
-            ecosphere,
+            stellar_surface_temp,
             age,
             ..
         } = star;
@@ -240,17 +242,16 @@ impl Planetesimal {
             self.boiling_point_kelvin = INCREDIBLY_LARGE_NUMBER;
             self.hydrosphere = INCREDIBLY_LARGE_NUMBER;
             self.albedo = about(GAS_GIANT_ALBEDO, 0.1, rng);
-            // Without a surface, the temperature is that of the clouds in the star's light.
-            self.surface_temp_kelvin =
-                eff_temp(&stellar_luminosity.sqrt(), &star_distance, &self.albedo);
+            // Without a surface, the temperature is that of the clouds, warmed by the star from outside
+            // and by the planet's own heat from inside.
+            let sunlit = eff_temp(&stellar_luminosity.sqrt(), &star_distance, &self.albedo);
+            let inner = climate::giant_heat_temp(
+                get_earth_mass(self.mass),
+                self.surface_accel / EARTH_ACCELERATION,
+            );
+            self.surface_temp_kelvin = (sunlit.powi(4) + inner.powi(4)).powf(0.25);
         } else {
             self.surface_grav = gravity(&self.surface_accel);
-            self.greenhouse_effect = greenhouse(
-                &self.distance_to_primary_star,
-                &self.orbit_zone,
-                &self.surface_pressure_bar,
-                &ecosphere.1,
-            );
             let starlight = stellar_luminosity / star_distance.powi(2);
             let chance = shoreline::chance_of_air(
                 starlight,
@@ -258,26 +259,32 @@ impl Planetesimal {
                 *stellar_luminosity,
             );
             let has_air = rng.gen_range(0.0..1.0) < chance;
-            self.volatile_gas_inventory = vol_inventory(
-                &self.mass,
-                has_air,
-                primary_mass,
-                &self.orbit_zone,
-                &self.greenhouse_effect,
-                rng,
-            );
-            self.surface_pressure_bar = pressure(
-                &self.volatile_gas_inventory,
-                &self.radius,
-                &self.surface_grav,
-            );
-            if self.surface_pressure_bar < THINNEST_AIR {
-                self.surface_pressure_bar = 0.0;
-                self.boiling_point_kelvin = 0.0;
-                airless_surface_temp(self, stellar_luminosity, &star_distance);
+            let climate = climate::World {
+                earth_masses: get_earth_mass(self.mass),
+                gravity: self.surface_grav,
+                distance: star_distance,
+                luminosity: *stellar_luminosity,
+                star_temp: *stellar_surface_temp,
+                icy: orbital_zone(stellar_luminosity, star_distance) > 1,
+            }
+            .climate(rng);
+            if has_air && climate.pressure_bar >= THINNEST_AIR {
+                self.surface_pressure_bar = climate.pressure_bar;
+                self.surface_temp_kelvin = climate.temp_kelvin;
+                self.albedo = climate.albedo;
+                self.hydrosphere = climate.water;
+                self.ice_cover = climate.ice;
+                self.cloud_cover = climate.clouds;
+                self.greenhouse_effect = climate.runaway;
+                self.boiling_point_kelvin = boiling_point_kelvin(&climate.pressure_bar);
+                self.volatile_gas_inventory =
+                    1000.0 * climate.pressure_bar / self.surface_grav.powi(2);
             } else {
-                self.boiling_point_kelvin = boiling_point_kelvin(&self.surface_pressure_bar);
-                iterate_surface_temp(self, &ecosphere.1, &star_distance, rng);
+                self.surface_pressure_bar = 0.0;
+                self.greenhouse_effect = false;
+                self.boiling_point_kelvin = 0.0;
+                self.volatile_gas_inventory = 0.0;
+                airless_surface_temp(self, stellar_luminosity, &star_distance);
             }
         }
 

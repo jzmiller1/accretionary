@@ -1,4 +1,5 @@
 #![allow(unused_imports)]
+pub mod climate;
 pub mod dust;
 pub mod habitable_zone;
 pub mod main_sequence;
