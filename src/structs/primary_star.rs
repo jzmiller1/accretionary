@@ -1,4 +1,5 @@
 use crate::consts::*;
+use crate::structs::main_sequence;
 
 use serde::{Deserialize, Serialize};
 
@@ -11,18 +12,41 @@ pub struct PrimaryStar {
     pub spectral_class: SpectralClass,
     pub bv_color_index: f64,
     pub color: [f64; 3],
+    /// Years a star of this mass and light spends burning hydrogen.
     pub main_seq_age: f64,
+    /// Years since the star and its planets formed.
+    pub age: f64,
     pub ecosphere: (f64, f64),
 }
 
 impl PrimaryStar {
+    /// A main-sequence star, or a brown dwarf, of this mass in solar masses.
     pub fn new(stellar_mass: f64) -> Self {
-        // Warning - stallar mass higher than 10 solar masses probably refer to non-regular and supermassive stars (short lived giants, black holes, wolf-rayet stars, etc..) and require other calculation methods
-        // Possibly can be useful https://www.fabiopacucci.com/resources/black-hole-calculator/formulas-black-hole-calculator/
-        let stellar_luminosity = luminosity(stellar_mass);
-        let main_seq_age = main_sequence_age(stellar_mass, stellar_luminosity);
-        let stellar_radius_au = stellar_radius_au(stellar_mass);
-        let stellar_surface_temp = stellar_surface_temp(stellar_radius_au, stellar_luminosity);
+        Self::observed(stellar_mass, None, None, None)
+    }
+
+    /// A star whose light (solar units), surface temperature (K) or age (years) may be known. What
+    /// is not known is that of a main-sequence star of the same mass. Give at least the light and
+    /// temperature for giants and other evolved stars.
+    ///
+    /// An unknown age is the star's hydrogen-burning life, but at most `MAX_SYSTEM_AGE`.
+    pub fn observed(
+        stellar_mass: f64,
+        luminosity: Option<f64>,
+        surface_temp: Option<f64>,
+        age: Option<f64>,
+    ) -> Self {
+        let typical = main_sequence::luminosity(stellar_mass, age.unwrap_or(MAX_SYSTEM_AGE));
+        let stellar_luminosity = luminosity.unwrap_or(typical);
+        let main_seq_age = main_sequence_age(stellar_mass, typical);
+        let age = age.unwrap_or(main_seq_age.min(MAX_SYSTEM_AGE));
+        let (stellar_radius_au, stellar_surface_temp) = match surface_temp {
+            Some(temp) => (radius_from_light(stellar_luminosity, temp), temp),
+            None => {
+                let radius = main_sequence::radius_au(stellar_mass);
+                (radius, stellar_surface_temp(radius, stellar_luminosity))
+            }
+        };
         let spectral_class = spectral_class(&stellar_surface_temp);
         let bv_color_index = bv_color_index(stellar_surface_temp);
         let color = bv_to_rgb(bv_color_index);
@@ -32,6 +56,7 @@ impl PrimaryStar {
             stellar_mass,
             stellar_luminosity,
             main_seq_age,
+            age,
             ecosphere,
             stellar_surface_temp,
             stellar_radius_au,
@@ -40,11 +65,6 @@ impl PrimaryStar {
             color,
         }
     }
-}
-
-/// Approximated luminosity from mass
-pub fn luminosity(mass: f64) -> f64 {
-    mass.powf(3.5)
 }
 
 /// Star min-max habitable zone
@@ -75,12 +95,11 @@ pub fn main_sequence_age(stellar_mass: f64, stellar_luminosity: f64) -> f64 {
     1.0e10 * stellar_mass / stellar_luminosity
 }
 
-/// Empirical star radius from mass (for main sequence only)
-pub fn stellar_radius_au(mass: f64) -> f64 {
-    if mass <= 1.66 {
-        return 1.06 * mass.powf(0.945) * SOLAR_RADIUS;
-    }
-    1.33 * mass.powf(0.555) * SOLAR_RADIUS
+/// Radius in AU of a star with this luminosity (solar units) and surface temperature (K), from the
+/// [Stefan–Boltzmann law](https://en.wikipedia.org/wiki/Stefan%E2%80%93Boltzmann_law).
+pub fn radius_from_light(luminosity: f64, surface_temp: f64) -> f64 {
+    let watts = luminosity * WATT_PER_SOLAR_LUMINOSITY;
+    (watts / (4.0 * PI * SIGMA)).sqrt() / surface_temp.powi(2) / M_PER_AU
 }
 
 /// Star surface temperature in Kelvin, derived from [Stefan–Boltzmann law](https://en.wikipedia.org/wiki/Stefan%E2%80%93Boltzmann_law)
@@ -165,9 +184,23 @@ mod tests {
 
     #[test]
     fn check_sun_temperature() {
-        let sun_radius = stellar_radius_au(1.0);
-        let sun_temp = stellar_surface_temp(sun_radius, 1.0);
-        assert_eq!(5606, sun_temp as usize);
+        // The nominal solar temperature is 5772 K (IAU 2015 resolution B3).
+        let sun = PrimaryStar::new(1.0);
+        assert!((sun.stellar_surface_temp - 5772.0).abs() < 2.0, "{sun:?}");
+        assert_eq!(sun.spectral_class, SpectralClass::G);
+    }
+
+    #[test]
+    fn a_red_giant_keeps_the_light_and_temperature_it_was_given() {
+        let giant = PrimaryStar::observed(1.0, Some(100.0), Some(4500.0), Some(1.1e10));
+        assert_eq!(giant.stellar_luminosity, 100.0);
+        assert_eq!(giant.stellar_surface_temp, 4500.0);
+        assert_eq!(giant.age, 1.1e10);
+        // sqrt(100) times (5772 / 4500) squared.
+        let radii = giant.stellar_radius_au / SOLAR_RADIUS;
+        assert!((16.3..16.6).contains(&radii), "{radii}");
+        // Its hydrogen-burning life is that of the star it was.
+        assert_eq!(giant.main_seq_age, PrimaryStar::new(1.0).main_seq_age);
     }
 
     #[test]

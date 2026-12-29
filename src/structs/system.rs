@@ -26,13 +26,13 @@ pub struct System {
 
 impl System {
     pub fn set_initial_conditions(
-        stellar_mass: f64,
+        primary_star: PrimaryStar,
         dust_density_coeff: f64,
         k: f64,
         cloud_eccentricity: f64,
         b: f64,
     ) -> Self {
-        let primary_star = PrimaryStar::new(stellar_mass);
+        let stellar_mass = primary_star.stellar_mass;
         let planetesimal_inner_bound = innermost_planet(&stellar_mass);
         let planetesimal_outer_bound = outermost_planet(&stellar_mass);
         let inner_dust = 0.0;
@@ -183,35 +183,11 @@ impl System {
     }
 
     pub fn process_planets(&mut self, rng: &mut dyn RngCore) {
-        let System {
-            primary_star,
-            planets,
-            ..
-        } = self;
-        let PrimaryStar {
-            stellar_luminosity,
-            stellar_mass,
-            main_seq_age,
-            ecosphere,
-            ..
-        } = primary_star;
-
-        for planet in planets.iter_mut() {
-            planet.derive_planetary_environment(
-                stellar_luminosity,
-                stellar_mass,
-                main_seq_age,
-                ecosphere,
-                rng,
-            );
+        let star = &self.primary_star;
+        for planet in self.planets.iter_mut() {
+            planet.derive_planetary_environment(star, &star.stellar_mass, rng);
             for moon in planet.moons.iter_mut() {
-                moon.derive_planetary_environment(
-                    stellar_luminosity,
-                    &planet.mass,
-                    main_seq_age,
-                    ecosphere,
-                    rng,
-                );
+                moon.derive_planetary_environment(star, &planet.mass, rng);
             }
         }
     }

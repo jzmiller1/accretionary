@@ -2,6 +2,7 @@ use crate::consts::*;
 use crate::events_log::accrete_event::AccreteEvents;
 use crate::events_log::event_source::EventSource;
 use crate::structs::planetesimal::Planetesimal;
+use crate::structs::primary_star::PrimaryStar;
 use crate::structs::system::System;
 use crate::utils::*;
 
@@ -29,6 +30,15 @@ use serde::{Deserialize, Serialize};
 /// **post_accretion_intensity** - Amount of random planetesimals that will bomb planets of created system after accretion.
 /// *Default: 1000*
 ///
+/// **stellar_luminosity** - Primary star luminosity in solar units.
+/// *Default: None, that of a main-sequence star of the same mass*
+///
+/// **stellar_surface_temp** - Primary star surface temperature in Kelvin.
+/// *Default: None, from the luminosity and the radius of a main-sequence star*
+///
+/// **stellar_age** - Years since the star and its planets formed.
+/// *Default: None, the star's hydrogen-burning life, but at most 6 billion years*
+///
 /// Parameters specific for standalone planet generation
 /// **planet_a** - Planet orbital radius in AU.
 /// *Default: random f64 in a range of 0.3-50.0*
@@ -39,8 +49,6 @@ use serde::{Deserialize, Serialize};
 /// **planet_mass** - Planet mass in Earth masses.
 /// *Default: Random f64 in a range 3.3467202125167E-10 - 500.0*
 ///
-/// **stellar_luminosity** - Primary star luminosity.
-/// *Default: 1.0*
 ///
 /// **events_log** - Optional event log. Set to `Some(vec![])` to record state-transition
 /// events (planet creation, coalescence, capture, bombardment, etc.). Recording clones the
@@ -49,6 +57,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Accrete {
     pub stellar_mass: f64,
+    pub stellar_luminosity: Option<f64>,
+    pub stellar_surface_temp: Option<f64>,
+    pub stellar_age: Option<f64>,
     pub dust_density_coeff: f64,
     pub k: f64,
     pub cloud_eccentricity: f64,
@@ -57,40 +68,22 @@ pub struct Accrete {
     pub planet_a: f64,
     pub planet_e: f64,
     pub planet_mass: f64,
-    pub stellar_luminosity: f64,
     pub events_log: Option<AccreteEvents>,
     rng: ChaCha8Rng,
 }
 
 impl Default for Accrete {
     fn default() -> Self {
-        let mut rng = ChaCha8Rng::from_seed(Default::default());
-        let random_stellar_mass = rng.gen_range(0.6..1.3);
-        let planet_a = rng.gen_range(0.3..50.0);
-        let planet_e = random_eccentricity(&mut rng);
-        let planet_mass = rng.gen_range(PROTOPLANET_MASS * EARTH_MASSES_PER_SOLAR_MASS..500.0)
-            / EARTH_MASSES_PER_SOLAR_MASS;
-
-        Accrete {
-            stellar_mass: random_stellar_mass,
-            dust_density_coeff: DUST_DENSITY_COEFF,
-            k: K,
-            cloud_eccentricity: 0.2,
-            b: B,
-            post_accretion_intensity: 1000,
-            stellar_luminosity: 1.0,
-            planet_a,
-            planet_e,
-            planet_mass,
-            rng,
-            events_log: None,
-        }
+        Self::from_rng(ChaCha8Rng::from_seed(Default::default()))
     }
 }
 
 impl Accrete {
     pub fn new(seed: u64) -> Self {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        Self::from_rng(ChaCha8Rng::seed_from_u64(seed))
+    }
+
+    fn from_rng(mut rng: ChaCha8Rng) -> Self {
         let random_stellar_mass = rng.gen_range(0.6..1.3);
         let planet_a = rng.gen_range(0.3..50.0);
         let planet_e = random_eccentricity(&mut rng);
@@ -99,12 +92,14 @@ impl Accrete {
 
         Accrete {
             stellar_mass: random_stellar_mass,
+            stellar_luminosity: None,
+            stellar_surface_temp: None,
+            stellar_age: None,
             dust_density_coeff: DUST_DENSITY_COEFF,
             k: K,
             cloud_eccentricity: 0.2,
             b: B,
             post_accretion_intensity: 1000,
-            stellar_luminosity: 1.0,
             planet_a,
             planet_e,
             planet_mass,
@@ -113,10 +108,20 @@ impl Accrete {
         }
     }
 
+    /// The star the settings describe.
+    pub fn star(&self) -> PrimaryStar {
+        PrimaryStar::observed(
+            self.stellar_mass,
+            self.stellar_luminosity,
+            self.stellar_surface_temp,
+            self.stellar_age,
+        )
+    }
+
     /// Generate planetary system.
     pub fn planetary_system(&mut self) -> System {
+        let star = self.star();
         let Accrete {
-            stellar_mass,
             dust_density_coeff,
             k,
             cloud_eccentricity,
@@ -127,13 +132,8 @@ impl Accrete {
             ..
         } = self;
 
-        let mut planetary_system = System::set_initial_conditions(
-            *stellar_mass,
-            *dust_density_coeff,
-            *k,
-            *cloud_eccentricity,
-            *b,
-        );
+        let mut planetary_system =
+            System::set_initial_conditions(star, *dust_density_coeff, *k, *cloud_eccentricity, *b);
 
         planetary_system.event("system_setup", events_log.as_mut());
 
@@ -150,9 +150,8 @@ impl Accrete {
 
     /// Generate planet.
     pub fn planet(&mut self) -> Planetesimal {
+        let star = self.star();
         let Accrete {
-            stellar_mass,
-            stellar_luminosity,
             planet_a,
             planet_e,
             planet_mass,
@@ -163,8 +162,7 @@ impl Accrete {
         } = self;
 
         Planetesimal::random_planet(
-            *stellar_luminosity,
-            *stellar_mass,
+            &star,
             *planet_a,
             *planet_e,
             *planet_mass,
