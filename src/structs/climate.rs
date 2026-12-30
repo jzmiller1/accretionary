@@ -26,7 +26,8 @@ const VENUS_BAR: f64 = 92.0;
 const VENUS_GRAVITY: f64 = 0.905;
 
 /// Infrared optical depth of 1 bar of ordinary air. Fitted here to give Earth its 288 K. The same paper
-/// has about 2.4 for Titan and 5 for Jupiter, at very different gravities.
+/// has about 2.4 for Titan and 5 for Jupiter, at very different gravities. By theory the depth is also
+/// divided by gravity, but that would make Titan far too warm, so it is left out.
 const EARTH_DEPTH: f64 = 1.87;
 
 /// Share of the starlight thrown back. Mars, Titan (0.27), Earth, and Venus with its clouds.
@@ -66,6 +67,9 @@ const NITROGEN_ICE: f64 = 100.0;
 /// Spread of the amounts of gas and water between worlds, as a standard deviation in natural logarithm:
 /// about a factor of two.
 const SPREAD: f64 = 0.7;
+
+/// Where water freezes, in K.
+const FREEZING: f64 = 273.15;
 
 /// Share of Earth's surface under water.
 const EARTH_WATER: f64 = 0.71;
@@ -212,7 +216,7 @@ impl World {
             // Geophys. Res. 86, 9776. That is what the zone's outer edge assumes. The straight line
             // from 273 K there through Earth's 288 K is a rule of thumb.
             let place = (starlight - outer) / (inner - outer);
-            let temp_kelvin = 273.15 + 14.85 * place / EARTH_PLACE;
+            let temp_kelvin = FREEZING + 14.85 * place / EARTH_PLACE;
             let carbon_dioxide =
                 OUTER_EDGE_CO2 * (EARTH_CO2 / OUTER_EDGE_CO2).powf(place / EARTH_PLACE);
             return Climate {
@@ -237,9 +241,15 @@ impl World {
             pressure_bar = pressure_bar.min(nitrogen_vapor(equilibrium));
         }
         let depth = EARTH_DEPTH * pressure_bar.powi(2);
+        let mut temp_kelvin = equilibrium * surface_warming(depth, EARTH_MIXING);
+        if starlight <= outer {
+            // That is what the zone's outer edge means: no air melts ice beyond it. The rule for ordinary
+            // air would, for worlds with several bars of it.
+            temp_kelvin = temp_kelvin.min(FREEZING);
+        }
         Climate {
             pressure_bar,
-            temp_kelvin: equilibrium * surface_warming(depth, EARTH_MIXING),
+            temp_kelvin,
             albedo: BARE_ALBEDO,
             water: 0.0,
             ice: if self.icy { 1.0 } else { sea },
@@ -316,6 +326,24 @@ mod tests {
             let now = surface_warming(depth, EARTH_MIXING);
             assert!(now >= last - 1.0e-6, "{depth}: {now} after {last}");
             last = now;
+        }
+    }
+
+    /// Just outside the zone and just inside it, for the same worlds.
+    #[test]
+    fn the_outer_edge_of_the_zone_is_where_water_freezes() {
+        let edge = maximum_greenhouse_flux(5772.0);
+        for (mass, gravity) in [(0.3, 0.6), (1.0, 1.0), (2.0, 1.36), (5.0, 2.0), (10.0, 3.1)] {
+            for seed in 0..200 {
+                let [outside, inside] = [0.9999, 1.0001].map(|share| {
+                    let here = world(mass, gravity, (edge * share).sqrt().recip(), false);
+                    here.climate(&mut ChaCha8Rng::seed_from_u64(seed))
+                });
+                assert!(outside.temp_kelvin <= FREEZING, "{mass}: {outside:?}");
+                assert_eq!(outside.water, 0.0);
+                assert!(inside.temp_kelvin >= outside.temp_kelvin);
+                assert!((inside.temp_kelvin - FREEZING).abs() < 0.1);
+            }
         }
     }
 
