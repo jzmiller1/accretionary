@@ -243,8 +243,9 @@ impl World {
         let depth = EARTH_DEPTH * pressure_bar.powi(2);
         let mut temp_kelvin = equilibrium * surface_warming(depth, EARTH_MIXING);
         if starlight <= outer {
-            // That is what the zone's outer edge means: no air melts ice beyond it. The rule for ordinary
-            // air would, for worlds with several bars of it.
+            // This crate's choice. Beyond the zone's outer edge carbon dioxide cannot melt ice. Hydrogen
+            // could, but no world here has air of it. The rule for ordinary air, which includes some
+            // water vapor, would melt it too under several bars.
             temp_kelvin = temp_kelvin.min(FREEZING);
         }
         Climate {

@@ -191,8 +191,9 @@ impl System {
 
     pub fn process_planets(&mut self, rng: &mut dyn RngCore) {
         let star = &self.primary_star;
+        let seed = rng.next_u64();
         for planet in self.planets.iter_mut() {
-            finish_planet(planet, star, rng);
+            finish_planet(planet, star, seed);
         }
     }
 }
@@ -351,13 +352,16 @@ fn coalesce_two_planets(
     coalesced.e = new_eccn;
     coalesced.b = semi_minor_axis(new_axis, new_eccn);
     coalesced.is_gas_giant = a.is_gas_giant || b.is_gas_giant;
+    if !coalesced.is_moon {
+        coalesced.distance_to_primary_star = new_axis;
+    }
     coalesced.ice_share = (a.mass * a.ice_share + b.mass * b.ice_share) / new_mass;
     coalesced.radius = size::radius_km(
         coalesced.mass,
         coalesced.is_gas_giant,
         coalesced.ice_share,
-        // Only giants need it, and no moon is one.
-        coalesced.a,
+        // A moon's own `a` is its distance from the planet.
+        coalesced.distance_to_primary_star,
         *stellar_luminosity,
     );
     coalesced.has_collision = true;
@@ -386,15 +390,21 @@ fn outermost_moon(planet: &Planetesimal, stellar_mass: &f64, moon_e: f64) -> f64
 /// Works out the environment of a planet and its moons, now that its orbit is final. Moons that are too
 /// far out to stay are let go.
 ///
-/// Each body draws from random numbers of its own, so that a moon more or less changes no other body.
-pub(crate) fn finish_planet(planet: &mut Planetesimal, star: &PrimaryStar, rng: &mut dyn RngCore) {
-    let mut own_rng = || ChaCha8Rng::seed_from_u64(rng.next_u64());
-    let (mut planet_rng, mut seeds) = (own_rng(), own_rng());
+/// Each body draws from random numbers of its own, which follow from the seed and its id. So a body
+/// more or less, or another order, changes no other body.
+pub(crate) fn finish_planet(planet: &mut Planetesimal, star: &PrimaryStar, seed: u64) {
+    // FNV-1a.
+    let own_rng = |id: &str| {
+        let start = 0xcbf2_9ce4_8422_2325 ^ seed;
+        ChaCha8Rng::seed_from_u64(id.bytes().fold(start, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        }))
+    };
 
     let moons = std::mem::take(&mut planet.moons);
-    planet.derive_planetary_environment(star, &star.stellar_mass, &mut planet_rng);
+    planet.derive_planetary_environment(star, &star.stellar_mass, &mut own_rng(&planet.id));
     for mut moon in moons {
-        let mut moon_rng = ChaCha8Rng::seed_from_u64(seeds.next_u64());
+        let mut moon_rng = own_rng(&moon.id);
         if moon.a <= outermost_moon(planet, &star.stellar_mass, moon.e) {
             moon.derive_planetary_environment(star, &planet.mass, &mut moon_rng);
             planet.moons.push(moon);
@@ -562,6 +572,58 @@ mod tests {
             }
         }
         assert!(moons > 50, "{moons}");
+    }
+
+    /// Two moons of 50 Earths with gas, round a planet of five Jupiters where Jupiter is. Taken to be as near
+    /// the Sun as they are to the planet, they swelled and broke up into a ring.
+    #[test]
+    fn merging_moons_get_the_light_that_falls_on_their_planet() {
+        let mass = 50.0 / EARTH_MASSES_PER_SOLAR_MASS;
+        let mut moon = body(0.002_65, mass, 50_000.0);
+        moon.is_moon = true;
+        moon.is_gas_giant = true;
+        moon.distance_to_primary_star = 5.0;
+        let merged = coalesce_two_planets(&moon, &moon, &1.0, None);
+        assert_eq!(
+            merged.radius,
+            size::radius_km(2.0 * mass, true, 0.0, 5.0, 1.0)
+        );
+
+        let mut planet = body(5.0, 0.005, 75_000.0);
+        planet.moons = vec![merged];
+        moons_to_rings(&mut planet, None);
+        assert_eq!((planet.moons.len(), planet.rings.len()), (1, 0));
+    }
+
+    #[test]
+    fn the_order_and_number_of_moons_change_no_other_moon() {
+        let start = crate::Accrete::new(1).planetary_system();
+        let of = |change: fn(&mut Vec<Planetesimal>)| {
+            let mut system = start.clone();
+            change(&mut system.planets[7].moons);
+            system.process_planets(&mut ChaCha8Rng::seed_from_u64(7));
+            let mut moons = system.planets[7].moons.clone();
+            moons.sort_by(|a, b| a.id.cmp(&b.id));
+            moons
+        };
+        let moons = of(|_| {});
+        assert_eq!(moons.len(), 3);
+        assert_eq!(of(|m| m.reverse()), moons);
+        // One that is let go, and one that stays.
+        assert_eq!(of(|m| add_first(m, 1.0e6)), moons);
+        let mut one_more = of(|m| add_first(m, m[0].a));
+        one_more.retain(|moon| moon.id != "extra");
+        assert_eq!(one_more, moons);
+        // One fewer.
+        let fewer = of(|m| drop(m.remove(0)));
+        assert_eq!(fewer.len(), 2);
+        assert!(fewer.iter().all(|moon| moons.contains(moon)));
+    }
+
+    fn add_first(moons: &mut Vec<Planetesimal>, a: f64) {
+        let mut moon = moons[0].clone();
+        (moon.id, moon.a) = ("extra".into(), a);
+        moons.insert(0, moon);
     }
 
     #[test]
