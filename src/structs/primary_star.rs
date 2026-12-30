@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct PrimaryStar {
+    /// Solar masses, now.
     pub stellar_mass: f64,
+    /// Solar masses when its planets formed. The same, unless `with_initial_mass` says otherwise.
+    pub initial_mass: f64,
     pub stellar_luminosity: f64,
     pub stellar_surface_temp: f64,
     pub stellar_radius_au: f64,
@@ -122,6 +125,7 @@ impl PrimaryStar {
 
         Ok(Self {
             stellar_mass,
+            initial_mass: stellar_mass,
             stellar_luminosity,
             main_seq_age,
             age,
@@ -134,13 +138,32 @@ impl PrimaryStar {
         })
     }
 
-    /// The light the planets grew in: that of a star of this mass at 100 million years, the youngest
+    /// This star, now that it has lost some of the mass it began with: a giant, or what is left of one. Its
+    /// planets grow around the star it was, and then move out. See `Planetesimal::widen_orbit`.
+    ///
+    /// An error if the mass is not a finite number, or is less than the star has now.
+    pub fn with_initial_mass(self, initial_mass: f64) -> Result<Self, InvalidStar> {
+        if !(initial_mass.is_finite() && initial_mass >= self.stellar_mass) {
+            return Err(InvalidStar {
+                what: "initial mass",
+                value: initial_mass,
+            });
+        }
+        let light = main_sequence::luminosity(initial_mass, self.age);
+        Ok(Self {
+            initial_mass,
+            main_seq_age: main_sequence_age(initial_mass, light),
+            ..self
+        })
+    }
+
+    /// The light the planets grew in: that of a star of its initial mass at 100 million years, the youngest
     /// modelled, however bright it has become since. It decides which planets could hold on to gas, and which formed with ice.
     ///
     /// Planets form in the first few million years, when stars differ from this. Small ones and brown
     /// dwarfs are much brighter then.
     pub fn formation_luminosity(&self) -> f64 {
-        main_sequence::luminosity(self.stellar_mass, main_sequence::YOUNGEST)
+        main_sequence::luminosity(self.initial_mass, main_sequence::YOUNGEST)
     }
 }
 
@@ -300,6 +323,27 @@ mod tests {
     fn settings_no_star_has_say_so() {
         let mut accrete = crate::Accrete::new(1);
         accrete.stellar_age = Some(-1.0);
+        accrete.star();
+    }
+
+    #[test]
+    fn a_star_cannot_have_gained_mass() {
+        let star = PrimaryStar::new(1.0);
+        for mass in [0.99, 0.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                star.with_initial_mass(mass).unwrap_err().what,
+                "initial mass"
+            );
+        }
+        assert_eq!(star.with_initial_mass(1.0), Ok(star));
+    }
+
+    #[test]
+    #[should_panic(expected = "not a possible initial mass of a star: 0.5")]
+    fn an_initial_mass_no_star_has_says_so() {
+        let mut accrete = crate::Accrete::new(1);
+        accrete.stellar_mass = 1.0;
+        accrete.stellar_initial_mass = Some(0.5);
         accrete.star();
     }
 

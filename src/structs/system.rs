@@ -35,7 +35,7 @@ impl System {
         cloud_eccentricity: f64,
         b: f64,
     ) -> Self {
-        let stellar_mass = primary_star.stellar_mass;
+        let stellar_mass = primary_star.initial_mass;
         let planetesimal_inner_bound = innermost_planet(&stellar_mass);
         let planetesimal_outer_bound = outermost_planet(&stellar_mass);
         let inner_dust = 0.0;
@@ -77,7 +77,7 @@ impl System {
             dust_left,
             ..
         } = self;
-        let stellar_mass = &primary_star.stellar_mass;
+        let stellar_mass = &primary_star.initial_mass;
         let stellar_luminosity = &primary_star.formation_luminosity();
 
         while *dust_left {
@@ -183,22 +183,25 @@ impl System {
                 &mut outer_body,
                 p,
                 formation_luminosity,
-                &primary_star.stellar_mass,
+                &primary_star.initial_mass,
                 rng,
                 events_log.as_deref_mut(),
             );
         }
     }
 
-    /// Works out the environment of every planet in the light the star has now. Those it has swallowed are
-    /// taken away, with their moons and rings.
+    /// Widens the orbits for the mass the star has lost, and works out the environment of every planet in the light
+    /// the star has now. Those it has swallowed are taken away, with their moons and rings.
     ///
-    /// Swallowed are those whose orbit reaches the surface the star has now. How orbits change as a star ages is
-    /// left out. More planets can be lost, to the star's tides or to a larger size it had before: Villaver
-    /// et al. (2014), ApJ 794, 3. Others can escape, because orbits widen as the star loses mass.
+    /// Swallowed are those whose orbit now reaches the surface the star has now. More planets can be lost, to the
+    /// star's tides or to a larger size it had before: Villaver et al. (2014), ApJ 794, 3. A star that shrank
+    /// again, such as a white dwarf, therefore keeps planets here that it would have swallowed.
     pub fn process_planets(&mut self, rng: &mut dyn RngCore) {
         let star = &self.primary_star;
         let seed = rng.next_u64();
+        for planet in &mut self.planets {
+            planet.widen_orbit(star);
+        }
         self.planets
             .retain(|planet| perihelion_distance(&planet.a, &planet.e) > star.stellar_radius_au);
         for planet in self.planets.iter_mut() {
@@ -620,6 +623,47 @@ mod tests {
                 let [was, is] = [before, after]
                     .map(|p| p.mass + p.rings.iter().map(|ring| ring.mass).sum::<f64>());
                 assert!((is / was - 1.0).abs() < 1.0e-12, "{}", before.id);
+            }
+        }
+    }
+
+    /// Schröder and Smith (2008), MNRAS 386, 155: the Sun will lose 0.332 of its mass as a giant, and the
+    /// Earth's orbit, but for tides, will grow in inverse proportion to what is left.
+    #[test]
+    fn the_earth_moves_out_as_far_as_others_find() {
+        let sun = PrimaryStar::observed(0.668, Some(2730.0), Some(2602.0), Some(1.217e10))
+            .with_initial_mass(1.0)
+            .unwrap();
+        let mut earth = body(1.0, 3.0e-6, 6371.0);
+        earth.e = 0.0167;
+        earth.widen_orbit(&sun);
+        assert!((1.49..1.51).contains(&earth.a), "{} AU", earth.a);
+        assert_eq!((earth.e, earth.distance_to_primary_star), (0.0167, earth.a));
+    }
+
+    #[test]
+    fn planets_of_an_old_star_are_those_of_the_star_it_was() {
+        for seed in 0..10 {
+            let of = |mass, initial| {
+                let mut accrete = crate::Accrete::new(seed);
+                accrete.stellar_mass = mass;
+                accrete.stellar_initial_mass = initial;
+                accrete.stellar_age = Some(1.1e10);
+                accrete.stellar_luminosity = Some(0.01);
+                accrete.stellar_surface_temp = Some(8000.0);
+                accrete.planetary_system().planets
+            };
+            let (before, after) = (of(2.0, None), of(0.5, Some(2.0)));
+            assert_eq!(before.len(), after.len());
+            for (before, after) in before.iter().zip(&after) {
+                assert!((after.a / before.a - 4.0).abs() < 1.0e-12);
+                assert_eq!((&before.id, before.e), (&after.id, after.e));
+                let ratio = after.orbital_period_days / before.orbital_period_days;
+                // The square of the mass.
+                assert!((ratio / 16.0 - 1.0).abs() < 0.05, "{ratio}");
+                for moon in &after.moons {
+                    assert_eq!(moon.distance_to_primary_star, after.a);
+                }
             }
         }
     }

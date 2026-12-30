@@ -30,7 +30,8 @@ request at a time. Replaced so far:
 |---|---|
 | Light and size of stars and brown dwarfs | Pecaut and Mamajek 2013 (table version 2022.04.16); Burrows et al. 2001; Baraffe et al. 2015 for young small ones |
 | Habitable zone | Kopparapu et al. 2014 |
-| Planets swallowed by their star | those whose orbit reaches the surface it has now. How orbits change as a star ages is left out: Villaver et al. 2014 |
+| Orbits of stars that lost mass | they widen in proportion: Veras et al. 2011. Tides from a giant are left out |
+| Planets swallowed by their star | those whose orbit reaches the surface it has now. A larger size it had before is not known here: Villaver et al. 2014 |
 | Size of solid bodies | Fortney, Marley and Barnes 2007, table 1 |
 | Size of giants | Fortney, Marley and Barnes 2007, table 4; Thorngren et al. 2016 for their cores |
 | Size of bodies as heavy as a star | that of a star, from the table above |
@@ -73,7 +74,7 @@ The same seed and settings give the same system. `Accrete::planet()` makes one p
 Earths. The settings are described on `Accrete`. A star that cannot exist, such as one with a negative age,
 is a panic; `PrimaryStar::try_observed` gives an error instead.
 
-Systems saved with serde before `ice_share` and `nitrogen_share` were added to `Planetesimal` cannot be loaded. Make them again from
+Systems saved with serde before `ice_share` and `nitrogen_share` were added to `Planetesimal`, or `initial_mass` to `PrimaryStar`, cannot be loaded. Make them again from
 their seed, which gives other planets.
 
 ```bash

@@ -39,8 +39,12 @@ use serde::{Deserialize, Serialize};
 /// **stellar_age** - Years since the star and its planets formed.
 /// *Default: None, the star's hydrogen-burning life, but at most 6 billion years*
 ///
+/// **stellar_initial_mass** - Solar masses the star had when its planets formed, for giants and white dwarfs, which
+/// have lost some. Planets then grow around the star it was, and their orbits widen as it gets lighter.
+/// *Default: None, the same as `stellar_mass`*
+///
 /// Parameters specific for standalone planet generation
-/// **planet_a** - Planet orbital radius in AU.
+/// **planet_a** - Planet orbital radius in AU, when it formed.
 /// *Default: random f64 in a range of 0.3-50.0*
 ///
 /// **planet_e** - Planet eccentricity
@@ -59,6 +63,8 @@ pub struct Accrete {
     pub stellar_luminosity: Option<f64>,
     pub stellar_surface_temp: Option<f64>,
     pub stellar_age: Option<f64>,
+    #[serde(default)]
+    pub stellar_initial_mass: Option<f64>,
     pub dust_density_coeff: f64,
     pub k: f64,
     pub cloud_eccentricity: f64,
@@ -94,6 +100,7 @@ impl Accrete {
             stellar_luminosity: None,
             stellar_surface_temp: None,
             stellar_age: None,
+            stellar_initial_mass: None,
             dust_density_coeff: DUST_DENSITY_COEFF,
             k: K,
             cloud_eccentricity: 0.2,
@@ -116,14 +123,19 @@ impl Accrete {
     ///
     /// # Panics
     ///
-    /// If no star is like that: see `PrimaryStar::try_observed`. So do `planetary_system` and `planet`.
+    /// If no star is like that: see `PrimaryStar::try_observed` and `with_initial_mass`. So do `planetary_system` and `planet`.
     pub fn star(&self) -> PrimaryStar {
-        PrimaryStar::observed(
+        let star = PrimaryStar::observed(
             self.stellar_mass,
             self.stellar_luminosity,
             self.stellar_surface_temp,
             self.stellar_age,
-        )
+        );
+        match self.stellar_initial_mass.map(|m| star.with_initial_mass(m)) {
+            None => star,
+            Some(Ok(star)) => star,
+            Some(Err(error)) => panic!("{error}"),
+        }
     }
 
     /// Generate planetary system.
