@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct System {
     pub primary_star: PrimaryStar,
+    /// None that the star has swallowed, so there can be none at all.
     pub planets: Vec<Planetesimal>,
     pub cloud_eccentricity: f64,
     pub dust_density_coeff: f64,
@@ -188,9 +189,17 @@ impl System {
         }
     }
 
+    /// Works out the environment of every planet in the light the star has now. Those it has swallowed are
+    /// taken away, with their moons and rings.
+    ///
+    /// Swallowed are those that come closer than the surface the star has now. In fact more are lost.
+    /// A star's tides pull in planets from well outside it, and one that was larger before has
+    /// swallowed more: Villaver et al. (2014), ApJ 794, 3. Nor do orbits widen here as the star loses mass.
     pub fn process_planets(&mut self, rng: &mut dyn RngCore) {
         let star = &self.primary_star;
         let seed = rng.next_u64();
+        self.planets
+            .retain(|planet| perihelion_distance(&planet.a, &planet.e) > star.stellar_radius_au);
         for planet in self.planets.iter_mut() {
             finish_planet(planet, star, seed);
         }
@@ -597,6 +606,50 @@ mod tests {
         planet.moons = vec![merged];
         moons_to_rings(&mut planet, None);
         assert_eq!((planet.moons.len(), planet.rings.len()), (1, 0));
+    }
+
+    #[test]
+    fn a_red_giant_swallows_the_planets_it_reaches() {
+        // Near the tip of the giant branch the Sun will be 0.63 AU in radius.
+        let of = |light, temp| {
+            let mut accrete = crate::Accrete::new(0);
+            accrete.stellar_mass = 1.0;
+            accrete.stellar_luminosity = Some(light);
+            accrete.stellar_surface_temp = Some(temp);
+            accrete.planetary_system()
+        };
+        let (young, giant) = (of(1.0, 5772.0), of(2500.0, 3500.0));
+        let radius = giant.primary_star.stellar_radius_au;
+        assert!((0.63..0.64).contains(&radius), "{radius}");
+        let orbits = |system: &System| -> Vec<_> {
+            let of = |p: &Planetesimal| (p.id.clone(), p.a, p.e, p.mass);
+            system.planets.iter().map(of).collect()
+        };
+        let mut left = orbits(&young);
+        left.retain(|(_, a, e, _)| a * (1.0 - e) > radius);
+        assert!(!left.is_empty() && left.len() < young.planets.len());
+        assert_eq!(orbits(&giant), left);
+    }
+
+    #[test]
+    fn an_orbit_that_dips_into_the_star_is_swallowed_and_changes_no_other_planet() {
+        let start = crate::Accrete::new(1).planetary_system();
+        let mut with_more = start.clone();
+        let surface = start.primary_star.stellar_radius_au;
+        let extra = |a: f64, e: f64| {
+            let mut planet = body(a, 3.0e-6, 6371.0);
+            (planet.id, planet.e) = (format!("extra {e}"), e);
+            planet
+        };
+        with_more.planets.insert(0, extra(10.0 * surface, 0.95));
+        with_more.planets.insert(0, extra(10.0 * surface, 0.8));
+        let finish = |mut system: System| {
+            system.process_planets(&mut ChaCha8Rng::seed_from_u64(7));
+            system.planets
+        };
+        let (planets, mut more) = (finish(start), finish(with_more));
+        assert_eq!(more.remove(0).id, "extra 0.8");
+        assert_eq!(more, planets);
     }
 
     /// Nitrogen came with ice from 5.4 AU outward, and as much as Titan's from 9.6.

@@ -178,7 +178,7 @@ mod tests {
 
     /// A star that swells into a giant heats its planets. It does not change what they weigh.
     #[test]
-    fn a_star_that_became_a_giant_keeps_its_planets() {
+    fn a_star_that_became_a_giant_leaves_the_planets_it_does_not_reach_as_they_were() {
         for seed in 0..10 {
             let system = |light: Option<f64>, temp: Option<f64>| {
                 let mut accrete = Accrete::new(seed);
@@ -187,8 +187,11 @@ mod tests {
                 accrete.planetary_system()
             };
             let (young, old) = (system(None, None), system(Some(1000.0), Some(4000.0)));
-            assert_eq!(young.planets.len(), old.planets.len());
-            for (before, after) in young.planets.iter().zip(&old.planets) {
+            // All but those it has swallowed.
+            let surface = old.primary_star.stellar_radius_au;
+            let left = young.planets.iter().filter(|p| p.a * (1.0 - p.e) > surface);
+            assert_eq!(left.clone().count(), old.planets.len());
+            for (before, after) in left.zip(&old.planets) {
                 assert_eq!(
                     (before.a, before.e, before.mass, before.is_gas_giant),
                     (after.a, after.e, after.mass, after.is_gas_giant)
