@@ -51,24 +51,30 @@ pub(crate) fn volcanic_activity(planet: &Planetesimal, age: f64, rng: &mut dyn R
     has_moving_plates(planet) || age < last * 1.0e9
 }
 
-/// Whether a body makes a magnetic field of its own at this age in years.
+/// Whether a body is taken to make a magnetic field of its own at this age in years.
 ///
 /// All four giants of the solar system do, and so does every giant here.
 ///
-/// In a rocky body the core has to lose heat to be stirred. Gaidos et al. (2010), ApJ 718, 596, find that it does for
-/// long only where moving plates cool the rock above it. Up to 2.5 Earths an inner core then freezes
-/// in time to keep the field going. Heavier planets get none, and their field ends as the core cools. When is
-/// from their model, as drawn in figure 1 of Zuluaga et al. (2013), ApJ 770, 23: a straight line, which is within half a billion years of
-/// their points from 2.5 to 7.8 Earths. Beyond that it is a guess.
+/// In a rocky body the core has to lose heat to be stirred. **With moving plates** it does for long, in the model of
+/// Gaidos et al. (2010), ApJ 718, 596. Up to 2.5 Earths an inner core then freezes and makes the field stronger. Their model runs for
+/// 10 billion years and has the field of some planets of 2 to 3 Earths end within that. That it never ends up to 2.5 Earths is this
+/// crate's simplification. Heavier planets get no inner core, and their field ends as the core cools. When is a
+/// straight line drawn through their results, as figure 1 of Zuluaga et al. (2013), ApJ 770, 23, shows them. It is within half a
+/// billion years of them from 2.5 to 7.8 Earths. Beyond that it is a guess.
 ///
-/// Under a crust of one piece the field is taken to end after half a billion years, as that of Mars did: Acuña
-/// et al. (1999), Science 284, 790. That bodies lighter than the Moon never have one is a rule of thumb.
+/// **Under a crust of one piece** the same model has no field much above 1.5 Earths, and up to 2 Earths one only
+/// once an inner core freezes. Yet Mars had a field when young, and still about 3.7 billion years ago: Mittelholz et al. (2020),
+/// Science Advances 6, eaba0513. So this is a rule of thumb after Mars: up to 1.5 Earths there is a field for 0.9 billion years, and
+/// above it never.
+///
+/// That bodies lighter than the Moon never have one is a rule of thumb too.
 ///
 /// Left out: small bodies that still have a field, as Mercury and Ganymede do for reasons of their own, fields from
 /// salty seas deep under ice, and how strong a field is.
 pub(crate) fn has_magnetic_field(planet: &Planetesimal, age: f64) -> bool {
     const MOON: f64 = 0.0123;
-    const YOUTH: f64 = 5.0e8;
+    const YOUTH: f64 = 9.0e8;
+    const HEAVIEST_WITHOUT_PLATES: f64 = 1.5;
     const HEAVIEST_WITH_INNER_CORE: f64 = 2.5;
     let earths = planet.earth_masses;
     if planet.is_gas_giant {
@@ -76,7 +82,7 @@ pub(crate) fn has_magnetic_field(planet: &Planetesimal, age: f64) -> bool {
     } else if earths < MOON {
         false
     } else if !has_moving_plates(planet) {
-        age < YOUTH
+        earths <= HEAVIEST_WITHOUT_PLATES && age < YOUTH
     } else if earths <= HEAVIEST_WITH_INNER_CORE {
         true
     } else {
@@ -172,14 +178,32 @@ mod tests {
         let mut neptune = world(17.1, 0.0, 59.0);
         neptune.is_gas_giant = true;
         assert!(field(&neptune, now));
-        // Mars had one once. Small asteroids never did.
-        assert!(field(&world(0.107, 0.0, 210.0), 2.0e8));
+        // Mars still had one 3.7 billion years ago. Small asteroids never did.
+        assert!(field(&world(0.107, 0.0, 210.0), now - 3.7e9));
         assert!(!field(&world(1.0e-5, 0.0, 210.0), 2.0e8));
     }
 
-    /// Points read from the figure, which had to be read by eye: masses in Earths and billions of years.
     #[test]
-    fn fields_of_heavy_worlds_end_when_the_paper_says() {
+    fn heavy_dry_worlds_never_have_a_field_and_light_ones_do_when_young() {
+        for age in [0.0, 2.0e8, 8.9e8, 9.1e8, 4.57e9] {
+            for earths in [0.1, 1.0, 1.49] {
+                let dry = world(earths, 0.0, 700.0);
+                assert_eq!(has_magnetic_field(&dry, age), age < 9.0e8, "{earths}");
+            }
+            for earths in [1.51, 2.6, 5.0, 10.0] {
+                assert!(!has_magnetic_field(&world(earths, 0.0, 700.0), age));
+                // With a sea, and so with plates, they do.
+                let wet = world(earths, 1.0, 288.0);
+                assert!(age > 8.9e8 || has_magnetic_field(&wet, age));
+            }
+        }
+    }
+
+    /// How well the line fits the points it was drawn through, which is no test of the model: masses in
+    /// Earths and billions of years, read by eye from the figure. All are drawn there as results of Gaidos's model. Its main
+    /// runs go to 4.8 Earths, and those to 10 are in the last panel of its figure 8.
+    #[test]
+    fn the_line_is_near_the_points_it_was_drawn_through() {
         for (earths, end) in [
             (2.51, 7.0),
             (3.0, 6.5),

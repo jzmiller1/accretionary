@@ -41,7 +41,7 @@ request at a time. Replaced so far:
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
 | How far out a moon can be | Rosario-Franco et al. 2020 |
 | Which rocky worlds have active volcanoes | Unterborn et al. 2022, for crusts of one piece from 1 Earth up; smaller ones are scaled by size. That plates move on every world with seas, and that volcanoes then never stop, is assumed |
-| Which bodies have a magnetic field | every giant, and rocky worlds with moving plates by Gaidos et al. 2010. Others lose it young, as Mars did |
+| Which bodies have a magnetic field | every giant, and rocky worlds with moving plates by Gaidos et al. 2010. Others up to 1.5 Earths have one when young, a rule of thumb after Mars |
 | Where moons break up into rings | Roche 1849, for a fluid moon. That it breaks up all at once, into a ring at that distance, is a simplification |
 | Tilt | every direction equally likely: Kokubo and Ida 2007; Miguel and Brunini 2010. An extrapolation for giants |
 
