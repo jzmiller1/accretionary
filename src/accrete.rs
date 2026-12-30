@@ -147,6 +147,7 @@ impl Accrete {
 
         planetary_system.distribute_planetary_masses(rng, events_log.as_mut());
         planetary_system.post_accretion(*post_accretion_intensity, rng, events_log.as_mut());
+        planetary_system.grow_old();
         planetary_system.process_planets(rng);
 
         planetary_system.event("planetary_environment_generated", events_log.as_mut());

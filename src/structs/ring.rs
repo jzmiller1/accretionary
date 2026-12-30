@@ -41,8 +41,8 @@ fn spread(share: f64, orbit: f64, years: f64) -> (f64, f64) {
 
 /// Makes one ring of all a planet has, and lets it spread for the age of the star.
 ///
-/// What leaves the ring is added to the planet. In truth most of it moves out past the Roche limit, where it gathers
-/// into small moons, as Saturn's may have: same papers. These are left out. So are rings made later,
+/// What leaves the ring is added to the planet, which keeps the books straight and is not what is measured. In truth most of it moves out past the Roche limit, where it gathers
+/// into small moons, as Saturn's may have: same papers. How much depends on where the ring began. These are left out. So are rings made later,
 /// ice that evaporates near the star, and fine dust that sunlight and air drag down.
 pub(crate) fn spread_rings(planet: &mut Planetesimal, years: f64) {
     let rings = std::mem::take(&mut planet.rings);
@@ -70,7 +70,10 @@ impl Ring {
         (self.a - half, self.a + half)
     }
 
-    /// Takes away what is less than `INNERMOST` of these radii from the planet. False if that is all of it.
+    /// Makes the ring end at `INNERMOST` of these radii from the planet. False if none of it is farther out.
+    ///
+    /// A ring that is cut off keeps its mass, now packed closer. The formula for the mass counts what fell on the planet
+    /// already, and it does not say where in the ring the rest is.
     pub(crate) fn clear_of(&mut self, planet_radius_km: f64) -> bool {
         let floor = INNERMOST * planet_radius_km / KM_PER_AU;
         let (inner, outer) = self.edges();
@@ -139,6 +142,7 @@ mod tests {
         };
         let mut wide = ring(100.0, 200.0);
         assert!(wide.clear_of(100.0));
+        assert_eq!(wide.mass, 1.0);
         let (inner, outer) = wide.edges();
         assert!((inner * KM_PER_AU - 111.0).abs() < 1.0e-6);
         assert!((outer * KM_PER_AU - 200.0).abs() < 1.0e-6);

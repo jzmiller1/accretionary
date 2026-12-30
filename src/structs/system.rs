@@ -190,7 +190,17 @@ impl System {
         }
     }
 
-    /// Works out the environment of every planet in the light the star has now. Those it has swallowed are
+    /// Lets the time since the planets formed pass, from their formation to the age of the star: rings spread.
+    ///
+    /// For once, between `post_accretion` and `process_planets`. A second time ages them again.
+    pub fn grow_old(&mut self) {
+        for planet in &mut self.planets {
+            spread_rings(planet, self.primary_star.age);
+        }
+    }
+
+    /// Works out the environment of every planet in the light the star has now. It can be done again, and
+    /// then moves no orbit or ring: `grow_old` does that. Those it has swallowed are
     /// taken away, with their moons and rings.
     ///
     /// Swallowed are those whose orbit reaches the surface the star has now. How orbits change as a star ages is
@@ -202,7 +212,6 @@ impl System {
         self.planets
             .retain(|planet| perihelion_distance(&planet.a, &planet.e) > star.stellar_radius_au);
         for planet in self.planets.iter_mut() {
-            spread_rings(planet, star.age);
             finish_planet(planet, star, seed);
         }
     }
@@ -625,6 +634,32 @@ mod tests {
                 assert!((is / was - 1.0).abs() < 1.0e-12, "{}", before.id);
             }
         }
+    }
+
+    #[test]
+    fn working_out_a_system_again_moves_no_ring() {
+        let mut rings = 0;
+        for seed in 0..20 {
+            // Saved and loaded, which can round the last digit.
+            let system = crate::Accrete::new(seed).planetary_system();
+            let saved = serde_json::to_string(&system).unwrap();
+            let system: System = serde_json::from_str(&saved).unwrap();
+            let mut again = system.clone();
+            again.process_planets(&mut ChaCha8Rng::seed_from_u64(7));
+            assert_eq!(system.planets.len(), again.planets.len());
+            for (once, twice) in system.planets.iter().zip(&again.planets) {
+                let same = |a: f64, b: f64| (a / b - 1.0).abs() < 1.0e-12;
+                assert!(same(once.mass, twice.mass));
+                assert_eq!(once.rings.len(), twice.rings.len());
+                for (once, twice) in once.rings.iter().zip(&twice.rings) {
+                    assert!(same(once.edges().0, twice.edges().0));
+                    assert!(same(once.edges().1, twice.edges().1));
+                    assert_eq!(once.mass, twice.mass);
+                }
+                rings += once.rings.len();
+            }
+        }
+        assert!(rings > 50, "{rings}");
     }
 
     #[test]
