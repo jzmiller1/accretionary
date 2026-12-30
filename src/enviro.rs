@@ -537,6 +537,7 @@ pub fn get_day_night_temp_kelvin(planet: &mut Planetesimal) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::structs::primary_star::PrimaryStar;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
 
@@ -623,7 +624,7 @@ mod tests {
         let mut planet = body(0.2, 0.0, 3.301e26, 2440.0, 5.43, 1.0);
         let mut rng = ChaCha8Rng::seed_from_u64(1);
         let mut derive = |planet: &mut Planetesimal| {
-            planet.derive_planetary_environment(&1.0, &1.0, &1.0e10, &(0.8, 1.7), &mut rng);
+            planet.derive_planetary_environment(&star_like_the_sun(1.0), &1.0, &mut rng);
             (
                 planet.is_tidally_locked,
                 planet.tectonic_activity,
@@ -649,7 +650,6 @@ mod tests {
         // The star lives for about 3 trillion years. Over that time this planet would stop turning.
         let mut accrete = crate::Accrete::new(1);
         accrete.stellar_mass = 0.1;
-        accrete.stellar_luminosity = 0.1_f64.powf(3.5);
         accrete.planet_mass = 1.0 / EARTH_MASSES_PER_SOLAR_MASS;
         accrete.planet_a = 0.3;
         accrete.planet_e = 0.0;
@@ -690,11 +690,17 @@ mod tests {
         assert!(planet.day_hours < planet.orbital_period_days * HOURS_PER_DAY);
     }
 
+    /// A star of the Sun's mass, age and habitable zone, scaled to this luminosity.
+    fn star_like_the_sun(luminosity: f64) -> PrimaryStar {
+        let mut star = PrimaryStar::observed(1.0, Some(luminosity), None, None);
+        star.ecosphere = (0.8 * luminosity.sqrt(), 1.7 * luminosity.sqrt());
+        star
+    }
+
     /// The body's environment around a star of this luminosity, whose mass is taken as 1.
     fn settle(planet: &mut Planetesimal, luminosity: f64) {
-        let ecosphere = (0.8 * luminosity.sqrt(), 1.7 * luminosity.sqrt());
         let mut rng = ChaCha8Rng::seed_from_u64(1);
-        planet.derive_planetary_environment(&luminosity, &1.0, &1.0e10, &ecosphere, &mut rng);
+        planet.derive_planetary_environment(&star_like_the_sun(luminosity), &1.0, &mut rng);
     }
 
     #[test]

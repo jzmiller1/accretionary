@@ -190,14 +190,20 @@ impl Planetesimal {
         }
     }
 
+    /// Works out everything that follows from the body's mass and orbit. `primary_mass` is what it
+    /// orbits, in solar masses: the star, or for a moon its planet.
     pub fn derive_planetary_environment(
         &mut self,
-        stellar_luminosity: &f64,
-        stellar_mass: &f64,
-        main_seq_age: &f64,
-        ecosphere: &(f64, f64),
+        star: &PrimaryStar,
+        primary_mass: &f64,
         rng: &mut dyn RngCore,
     ) {
+        let PrimaryStar {
+            stellar_luminosity,
+            ecosphere,
+            age,
+            ..
+        } = star;
         // A moon's `a` is its distance from the planet.
         let star_distance = if self.is_moon {
             self.distance_to_primary_star
@@ -219,10 +225,8 @@ impl Planetesimal {
             self.radius = kothari_radius(&self.mass, &self.is_gas_giant, &self.orbit_zone);
             self.density = volume_density(&self.mass, &self.radius);
         }
-        self.orbital_period_days = period(&self.a, &self.mass, stellar_mass);
-        // Tides have slowed the planet for as long as the system has existed, not for the star's whole lifetime.
-        let age = main_seq_age.min(MAX_SYSTEM_AGE);
-        self.day_hours = day_length(self, stellar_mass, &age);
+        self.orbital_period_days = period(&self.a, &self.mass, primary_mass);
+        self.day_hours = day_length(self, primary_mass, age);
         self.axial_tilt = inclination(&self.a, rng);
         self.escape_velocity = escape_vel(&self.mass, &self.radius);
         self.surface_accel = acceleration(&self.mass, &self.radius);
@@ -252,7 +256,7 @@ impl Planetesimal {
                 &self.mass,
                 &self.escape_velocity,
                 &self.rms_velocity,
-                stellar_mass,
+                primary_mass,
                 &self.orbit_zone,
                 &self.greenhouse_effect,
                 rng,
@@ -273,7 +277,7 @@ impl Planetesimal {
 
         get_day_night_temp_kelvin(self);
 
-        self.hill_sphere = hill_sphere_au(&self.a, &self.e, &self.mass, stellar_mass);
+        self.hill_sphere = hill_sphere_au(&self.a, &self.e, &self.mass, primary_mass);
         self.earth_masses = get_earth_mass(self.mass);
         self.earth_radii = self.radius / EARTH_RADIUS_IN_KM;
         self.length_of_year = self.orbital_period_days / 365.25;
@@ -316,8 +320,7 @@ impl Planetesimal {
     }
 
     pub fn random_planet(
-        stellar_luminosity: f64,
-        stellar_mass: f64,
+        star: &PrimaryStar,
         a: f64,
         e: f64,
         mass: f64,
@@ -325,20 +328,20 @@ impl Planetesimal {
         rng: &mut dyn RngCore,
         mut events_log: Option<&mut AccreteEvents>,
     ) -> Planetesimal {
-        let main_seq_age = main_sequence_age(stellar_mass, stellar_luminosity);
-        let stellar_radius_au = stellar_radius_au(stellar_mass);
-        let stellar_surface_temp = stellar_surface_temp(stellar_radius_au, stellar_luminosity);
-        let spectral_class = spectral_class(&stellar_surface_temp);
-        let ecosphere = ecosphere(&stellar_luminosity, &spectral_class);
+        let PrimaryStar {
+            stellar_luminosity,
+            stellar_mass,
+            ..
+        } = star;
 
         let mut is_gas_giant = false;
-        let crit_mass = critical_limit(&B, &a, &e, &stellar_luminosity);
+        let crit_mass = critical_limit(&B, &a, &e, stellar_luminosity);
         if mass > crit_mass {
             is_gas_giant = true;
         }
 
         let mut is_dwarf_planet = false;
-        let orbit_clearing = clearing_neightbourhood(&mass, &a, &stellar_mass);
+        let orbit_clearing = clearing_neightbourhood(&mass, &a, stellar_mass);
         if orbit_clearing < 1.0 {
             is_dwarf_planet = true;
         }
@@ -402,29 +405,17 @@ impl Planetesimal {
             planetesimals_intersect(
                 &mut outer_body,
                 &mut random_planet,
-                &stellar_luminosity,
-                &stellar_mass,
+                stellar_luminosity,
+                stellar_mass,
                 rng,
                 events_log.as_deref_mut(),
             );
         }
 
-        random_planet.derive_planetary_environment(
-            &stellar_luminosity,
-            &stellar_mass,
-            &main_seq_age,
-            &ecosphere,
-            rng,
-        );
+        random_planet.derive_planetary_environment(star, stellar_mass, rng);
 
         for moon in random_planet.moons.iter_mut() {
-            moon.derive_planetary_environment(
-                &stellar_luminosity,
-                &random_planet.mass,
-                &main_seq_age,
-                &ecosphere,
-                rng,
-            );
+            moon.derive_planetary_environment(star, &random_planet.mass, rng);
         }
 
         random_planet
