@@ -72,7 +72,7 @@ pub const FREEZING_POINT_OF_WATER: f64 = 273.15;
 /// Earth days per Earth year
 pub const DAYS_IN_A_YEAR: f64 = 365.256;
 
-/// ratio of esc vel to RMS vel
+/// Ratio of escape velocity to a gas's mean speed at which the gas is kept. Used for `molecule_weight` only
 pub const GAS_RETENTION_THRESHOLD: f64 = 5.0;
 
 pub const EARTH_ALBEDO: f64 = 0.39;
@@ -88,6 +88,9 @@ pub const HOURS_PER_DAY: f64 = 24.0;
 
 /// Units of years. The upper end of the range Starform and StarGen draw a system's age from.
 pub const MAX_SYSTEM_AGE: f64 = 6.0e9;
+
+/// Units of bars. Thinner gas is counted as none: it neither warms a surface. Mars has 0.006.
+pub const THINNEST_AIR: f64 = 1.0e-4;
 
 pub const CM_PER_AU: f64 = 1.495978707E13;
 pub const CM_PER_KM: f64 = 1.0E5;

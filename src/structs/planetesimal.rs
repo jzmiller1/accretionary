@@ -226,7 +226,10 @@ impl Planetesimal {
         self.axial_tilt = inclination(&self.a, rng);
         self.escape_velocity = escape_vel(&self.mass, &self.radius);
         self.surface_accel = acceleration(&self.mass, &self.radius);
-        self.rms_velocity = rms_vel(&MOLECULAR_NITROGEN, &self.a);
+        self.rms_velocity = rms_vel(
+            &MOLECULAR_NITROGEN,
+            &(star_distance / stellar_luminosity.sqrt()),
+        );
         self.molecule_weight = molecule_limit(&self.mass, &self.radius);
 
         if self.is_gas_giant {
@@ -248,10 +251,16 @@ impl Planetesimal {
                 &self.surface_pressure_bar,
                 &ecosphere.1,
             );
+            let starlight = stellar_luminosity / star_distance.powi(2);
+            let chance = shoreline::chance_of_air(
+                starlight,
+                self.escape_velocity / CM_PER_KM,
+                *stellar_luminosity,
+            );
+            let has_air = rng.gen_range(0.0..1.0) < chance;
             self.volatile_gas_inventory = vol_inventory(
                 &self.mass,
-                &self.escape_velocity,
-                &self.rms_velocity,
+                has_air,
                 primary_mass,
                 &self.orbit_zone,
                 &self.greenhouse_effect,
@@ -262,12 +271,13 @@ impl Planetesimal {
                 &self.radius,
                 &self.surface_grav,
             );
-            if self.surface_pressure_bar == 0.0 {
+            if self.surface_pressure_bar < THINNEST_AIR {
+                self.surface_pressure_bar = 0.0;
                 self.boiling_point_kelvin = 0.0;
                 airless_surface_temp(self, stellar_luminosity, &star_distance);
             } else {
                 self.boiling_point_kelvin = boiling_point_kelvin(&self.surface_pressure_bar);
-                iterate_surface_temp(self, &ecosphere.1, rng);
+                iterate_surface_temp(self, &ecosphere.1, &star_distance, rng);
             }
         }
 

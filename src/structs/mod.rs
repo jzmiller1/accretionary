@@ -5,6 +5,7 @@ pub mod main_sequence;
 pub mod planetesimal;
 pub mod primary_star;
 pub mod ring;
+pub mod shoreline;
 pub mod size;
 pub mod system;
 
