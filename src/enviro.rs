@@ -116,99 +116,13 @@ pub fn gravity(acceleration: &f64) -> f64 {
     acceleration / EARTH_ACCELERATION
 }
 
-/// Note that if the orbital radius of the planet is greater than or equal to R_inner, 99% of it's volatiles are assumed to have been deposited in surface reservoirs (otherwise, it suffers from the greenhouse effect).
-pub fn greenhouse(
-    distance_to_primary_star: &f64,
-    orbit_zone: &i32,
-    surface_pressure_bar: &f64,
-    ecosphere_radius: &f64,
-) -> bool {
-    let greenhouse_radius = ecosphere_radius * GREENHOUSE_EFFECT_CONST;
-    *distance_to_primary_star < greenhouse_radius && *orbit_zone == 1 && *surface_pressure_bar > 0.0
-}
-
-/// `has_air` says whether the body kept any gas (see `shoreline`).
-/// This implements Fogg's eq.17. The 'inventory' returned is unitless.
-pub fn vol_inventory(
-    mass: &f64,
-    has_air: bool,
-    stellar_mass: &f64,
-    zone: &i32,
-    greenhouse_effect: &bool,
-    rng: &mut dyn RngCore,
-) -> f64 {
-    if !has_air {
-        return 0.0;
-    }
-
-    let proportion_const = match zone {
-        1 => 100000.0,
-        2 => 75000.0,
-        3 => 250.0,
-        _ => 10.0,
-    };
-
-    let mass_in_earth_units = mass * EARTH_MASSES_PER_SOLAR_MASS;
-    let temp1 = proportion_const * mass_in_earth_units / stellar_mass;
-    // The flat variation can take a small inventory below zero, which leaves no gas.
-    let temp2 = about(temp1, 0.2, rng).max(0.0);
-
-    if *greenhouse_effect {
-        return temp2;
-    }
-
-    temp2 / 100.0
-}
-
-/// This implements Fogg's eq.18. The pressure returned is in units of bars. The gravity is in units of Earth gravities, the radius in units of kilometers.
-pub fn pressure(volatile_gas_inventory: &f64, equatorial_radius: &f64, gravity: &f64) -> f64 {
-    let equatorial_radius = EARTH_RADIUS_IN_KM / equatorial_radius;
-    (volatile_gas_inventory * gravity / equatorial_radius.powf(2.0)) / EARTH_SURF_PRES_IN_MILLIBARS
-}
-
 /// This function returns the boiling point of water in an atmosphere of pressure 'surface_pressure_bar', given in bars. The boiling point is returned in units of Kelvin. This is Fogg's eq.21.
 pub fn boiling_point_kelvin(surface_pressure_bar: &f64) -> f64 {
-    1.0 / (surface_pressure_bar.log(std::f64::consts::E) / -5050.5 + 1.0 / 373.0)
-}
-
-/// This function is Fogg's eq.22. Given the volatile gas inventory and planetary radius of a planet (in Km), this function returns the fraction of the planet covered with water.
-pub fn hydrosphere_fraction(volatile_gas_inventory: &f64, planetary_radius: &f64) -> f64 {
-    let hydrosphere_fraction =
-        0.75 * volatile_gas_inventory / 1000.0 * (EARTH_RADIUS_IN_KM / planetary_radius).powf(2.0);
-
-    match hydrosphere_fraction >= 1.0 {
-        true => 1.0,
-        false => hydrosphere_fraction,
+    // Above the critical pressure water no longer boils. Its critical point is at 220.6 bar and 647.1 K.
+    if *surface_pressure_bar >= 220.6 {
+        return 647.1;
     }
-}
-
-/// Given the surface temperature of a planet (in Kelvin), this function  returns the fraction of cloud cover available. This is Fogg's eq.23.
-/// See Hart in "Icarus" (vol 33, pp23 - 39, 1978) for an explanation.
-/// This equation is Hart's eq.3.
-/// It was modified slightly by using constants and relationships from
-/// Glass's book "Introduction to Planetary Geology", p.46.
-/// The 'CLOUD_COVERAGE_FACTOR' is the amount of surface area on Earth covered by one Kg. of cloud.
-pub fn cloud_fraction(
-    surface_temp_kelvin: f64,
-    smallest_mw_retained: f64,
-    equatorial_radius: f64,
-    hydrosphere_fraction: f64,
-) -> f64 {
-    if smallest_mw_retained > WATER_VAPOR {
-        return 0.0;
-    }
-
-    let surface_area = 4.0 * PI * equatorial_radius.powf(2.0);
-    let hydrosphere_mass = hydrosphere_fraction * surface_area * EARTH_WATER_MASS_PER_AREA;
-    let water_vapor_in_kg =
-        (0.00000001 * hydrosphere_mass) * (Q2_36 * (surface_temp_kelvin - 288.0)).exp();
-    let mut fraction = CLOUD_COVERAGE_FACTOR * water_vapor_in_kg / surface_area;
-
-    if fraction >= 1.0 {
-        fraction = 1.0;
-    }
-
-    fraction
+    1.0 / (surface_pressure_bar.ln() / -5050.5 + 1.0 / 373.0)
 }
 
 /// Given the surface temperature of a planet (in Kelvin), this function returns the fraction of the planet's surface covered by ice. This is Fogg's eq.24. See Hart in Icarus vol.33, p.28 for an explanation.
@@ -237,160 +151,14 @@ pub fn eff_temp(ecosphere_radius: &f64, orbital_radius: &f64, albedo: &f64) -> f
         * EARTH_EFFECTIVE_TEMP
 }
 
-/// This is Fogg's eq.20, and is also Hart's eq.20 in his "Evolution of Earth's Atmosphere" article. The effective temperature given is in units of Kelvin, as is the rise in temperature produced by the greenhouse effect, which is returned.
-pub fn green_rise(optical_depth: f64, effective_temp: f64, surface_pressure_bar: f64) -> f64 {
-    let convection_factor = EARTH_CONVECTION_FACTOR * surface_pressure_bar.powf(0.25);
-    ((1.0 + 0.75 * optical_depth).powf(0.25) - 1.0) * effective_temp * convection_factor
-}
-
-/// The surface temperature passed in is in units of Kelvin.
-/// The cloud adjustment is the fraction of cloud cover obscuring each of the three major components of albedo that lie below the clouds.
-pub fn planet_albedo(
-    water_fraction: &f64,
-    cloud_fraction: &f64,
-    ice_fraction: &f64,
-    surface_pressure_bar: &f64,
-    rng: &mut dyn RngCore,
-) -> f64 {
-    let mut rock_fraction = 1.0 - *water_fraction - *ice_fraction;
-    let mut components: f64 = 0.0;
-
-    if *water_fraction > 0.0 {
-        components += 1.0;
-    }
-    if *ice_fraction > 0.0 {
-        components += 1.0;
-    }
-    if rock_fraction > 0.0 {
-        components += 1.0;
-    }
-
-    let cloud_adjustment = *cloud_fraction / components;
-
-    if rock_fraction >= cloud_adjustment {
-        rock_fraction -= cloud_adjustment;
-    } else {
-        rock_fraction = 0.0;
-    }
-
-    let water_fraction = match *water_fraction > cloud_adjustment {
-        true => *water_fraction - cloud_adjustment,
-        false => 0.0,
-    };
-
-    let ice_fraction = match *ice_fraction > cloud_adjustment {
-        true => *ice_fraction - cloud_adjustment,
-        false => 0.0,
-    };
-
-    let cloud_contribution = *cloud_fraction * about(CLOUD_ALBEDO, 0.2, rng);
-    let water_contribution = water_fraction * about(WATER_ALBEDO, 0.2, rng);
-    let (rock_contribution, ice_contribution) = match *surface_pressure_bar == 0.0 {
-        true => (
-            rock_fraction * about(AIRLESS_ROCKY_ALBEDO, 0.3, rng),
-            ice_fraction * about(AIRLESS_ICE_ALBEDO, 0.4, rng),
-        ),
-        false => (
-            rock_fraction * about(ROCKY_ALBEDO, 0.1, rng),
-            ice_fraction * about(ICE_ALBEDO, 0.1, rng),
-        ),
-    };
-
-    cloud_contribution + rock_contribution + water_contribution + ice_contribution
-}
-
-/// This function returns the dimensionless quantity of optical depth, which is useful in determining the amount of greenhouse effect on a planet.
-pub fn opacity(molecular_weight: f64, surface_pressure_bar: f64) -> f64 {
-    let mut optical_depth = 0.0;
-
-    if (0.0..10.0).contains(&molecular_weight) {
-        optical_depth += 3.0;
-    }
-    if (10.0..20.0).contains(&molecular_weight) {
-        optical_depth += 2.34;
-    }
-    if (20.0..30.0).contains(&molecular_weight) {
-        optical_depth += 1.0;
-    }
-    if (30.0..45.0).contains(&molecular_weight) {
-        optical_depth += 0.15;
-    }
-    if (45.0..100.0).contains(&molecular_weight) {
-        optical_depth += 0.05;
-    }
-
-    if surface_pressure_bar >= 0.07 {
-        optical_depth *= 8.333;
-    } else if surface_pressure_bar >= 0.05 {
-        optical_depth *= 6.666;
-    } else if surface_pressure_bar >= 0.03 {
-        optical_depth *= 3.333;
-    } else if surface_pressure_bar >= 0.01 {
-        optical_depth *= 2.0;
-    } else if surface_pressure_bar >= 0.005 {
-        optical_depth *= 1.5;
-    }
-
-    optical_depth
-}
-
 /// Convert solar mass to Earth mass
 pub fn get_earth_mass(mass: f64) -> f64 {
     mass * EARTH_MASSES_PER_SOLAR_MASS
 }
 
-/// The temperature calculated is in degrees Kelvin.
-pub fn iterate_surface_temp(
-    planet: &mut Planetesimal,
-    ecosphere_radius: &f64,
-    star_distance: &f64,
-    rng: &mut dyn RngCore,
-) -> f64 {
-    let mut albedo = 0.0;
-    let mut water = 0.0;
-    let mut clouds = 0.0;
-    let mut ice = 0.0;
-
-    let mut optical_depth = opacity(planet.molecule_weight, planet.surface_pressure_bar);
-    let mut effective_temp = eff_temp(ecosphere_radius, star_distance, &EARTH_ALBEDO);
-    let mut greenhouse_rise =
-        green_rise(optical_depth, effective_temp, planet.surface_pressure_bar);
-    let mut surface_temp_kelvin = effective_temp + greenhouse_rise;
-    let mut previous_temp = surface_temp_kelvin - 5.0;
-
-    while (surface_temp_kelvin - previous_temp).abs() > 1.0 {
-        previous_temp = surface_temp_kelvin;
-        water = hydrosphere_fraction(&planet.volatile_gas_inventory, &planet.radius);
-        clouds = cloud_fraction(
-            surface_temp_kelvin,
-            planet.molecule_weight,
-            planet.radius,
-            water,
-        );
-        ice = ice_fraction(&water, &surface_temp_kelvin);
-
-        if surface_temp_kelvin >= planet.boiling_point_kelvin
-            || surface_temp_kelvin <= FREEZING_POINT_OF_WATER
-        {
-            water = 0.0;
-        }
-        albedo = planet_albedo(&water, &clouds, &ice, &planet.surface_pressure_bar, rng);
-        optical_depth = opacity(planet.molecule_weight, planet.surface_pressure_bar);
-        effective_temp = eff_temp(ecosphere_radius, star_distance, &albedo);
-        greenhouse_rise = green_rise(optical_depth, effective_temp, planet.surface_pressure_bar);
-        surface_temp_kelvin = effective_temp + greenhouse_rise;
-    }
-    planet.hydrosphere = water;
-    planet.cloud_cover = clouds;
-    planet.ice_cover = ice;
-    planet.albedo = albedo;
-    planet.surface_temp_kelvin = surface_temp_kelvin;
-    surface_temp_kelvin
-}
-
 /// Sets the temperature, albedo and ice of a rocky body without air, from the starlight it absorbs and radiates away again over its whole surface. The luminosity is in solar units, the distance from the star in AU. Draws no random numbers.
 ///
-/// `sqrt(luminosity)` is where a body gets the sunlight Earth gets, which is what `eff_temp` was scaled to, so this holds for any star. The habitable zone's outer edge, used for bodies with air, is further out and gives too much heat.
+/// `sqrt(luminosity)` is where a body gets the sunlight Earth gets, which is what `eff_temp` was scaled to.
 ///
 /// Bare rock at the inner edge of orbital zone 2 is about 137 K, cold enough for ice to last in a vacuum. Bodies from there outwards formed with ice (see `kothari_radius`) and keep it on the surface; nearer ones are bare rock. The zone is taken from the distance to the star because a moon's own `orbit_zone` is only a placeholder.
 pub fn airless_surface_temp(planet: &mut Planetesimal, luminosity: &f64, star_distance: &f64) {
@@ -681,7 +449,7 @@ mod tests {
 
     #[test]
     fn a_gas_giant_has_the_temperature_of_its_clouds() {
-        // Sunlight alone gives the real Jupiter about 110 K.
+        // The real Jupiter has 124 K, of which sunlight alone would give 103 K.
         let mut jupiter = body(5.2, 0.049, 1.898e30, 71492.0, 1.33, 1.0);
         jupiter.is_gas_giant = true;
         settle(&mut jupiter, 1.0);
@@ -690,7 +458,7 @@ mod tests {
             jupiter.day_temp_kelvin,
             jupiter.night_temp_kelvin,
         ] {
-            assert!((90.0..120.0).contains(&temp), "{} K", temp);
+            assert!((115.0..135.0).contains(&temp), "{} K", temp);
         }
     }
 
@@ -717,7 +485,7 @@ mod tests {
                             b.night_temp_kelvin,
                         ] {
                             assert!(
-                                temp > 0.0 && temp < 20.0 * black,
+                                temp > 0.0 && temp < 4.0 * black,
                                 "star {}: {} K, black body {} K",
                                 mass,
                                 temp,
@@ -753,15 +521,5 @@ mod tests {
             giants,
             airy
         );
-    }
-
-    #[test]
-    fn a_tiny_gas_inventory_is_never_negative() {
-        let mut rng = ChaCha8Rng::seed_from_u64(1);
-        let mass = 0.007 / EARTH_MASSES_PER_SOLAR_MASS;
-        for _ in 0..200 {
-            let gas = vol_inventory(&mass, true, &60.0, &3, &false, &mut rng);
-            assert!(gas >= 0.0, "{}", gas);
-        }
     }
 }

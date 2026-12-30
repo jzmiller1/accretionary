@@ -34,6 +34,8 @@ request at a time. Replaced so far:
 | Size of giants | Fortney, Marley and Barnes 2007, table 4; Thorngren et al. 2016 for their cores |
 | Size of smaller planets with gas | Müller et al. 2024 |
 | Which rocky bodies have air | Berta-Thompson et al. (arXiv 2507.02136v2, a preprint), after Zahnle and Catling 2017 |
+| Temperature under an atmosphere | Robinson and Catling 2012; Kopparapu et al. 2014 for where oceans boil or freeze |
+| Heat from inside giants | Li et al. 2018 for Jupiter; scaled by mass, which is a rule of thumb |
 
 | Different from accrete 0.2.3 | |
 |---|---|
