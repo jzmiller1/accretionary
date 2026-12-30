@@ -46,7 +46,8 @@ const LIT_HALF: f64 = 0.8 * STAR_OVERHEAD;
 /// Sets the average temperatures of day and night, and the hottest and coldest of the year.
 ///
 /// The hottest is that of the warmest latitude on its warmest day, by day. The coldest is that of the coldest
-/// latitude by night. Places differ more than this: Earth's records are 330 and 184 K.
+/// latitude by night. Places differ more than this: Earth's records are 330 and 184 K. Without air there are no
+/// latitudes: see `without_air`. The average is never outside the extremes.
 pub(crate) fn set_temperatures(planet: &mut Planetesimal, star: &PrimaryStar, star_distance: f64) {
     // A moon has the seasons of its planet. How stretched the planet's orbit is, is not known here.
     let (e, year) = if planet.is_moon {
@@ -65,6 +66,9 @@ pub(crate) fn set_temperatures(planet: &mut Planetesimal, star: &PrimaryStar, st
     }
 }
 
+/// Only day and night, and how stretched the orbit is: there are no seasons here. The tilt decides
+/// no more than which way the body turns. So the poles of an upright body can be colder than its coldest, and those of
+/// one on its side warmer than its hottest.
 fn without_air(planet: &mut Planetesimal, e: f64, year: f64) {
     let mean = planet.surface_temp_kelvin;
     let dust = DUST * (mean / COLD_DUST).min(1.0).powf(1.5);
@@ -101,7 +105,9 @@ fn without_air(planet: &mut Planetesimal, e: f64, year: f64) {
 /// `absorbed` is the average starlight taken in, in W/m2, and `year` is in seconds.
 fn with_air(planet: &mut Planetesimal, absorbed: f64, e: f64, year: f64) {
     let mean = planet.surface_temp_kelvin;
-    (planet.day_temp_kelvin, planet.night_temp_kelvin) = stargen_day_and_night(planet);
+    // StarGen's formula can put both a little on one side of the average, under thick air.
+    let (day, night) = stargen_day_and_night(planet);
+    (planet.day_temp_kelvin, planet.night_temp_kelvin) = (day.max(mean), night.min(mean));
 
     // A giant's own heat does not change with the seasons. It has no surface, so this is for the air down to 1 bar.
     let (bar, sea, given_off) = if planet.is_gas_giant {
@@ -162,27 +168,58 @@ impl Seasons {
         )
     }
 
+    /// How much of the change in starlight along a stretched orbit is felt by the whole planet: the time since it was nearest
+    /// its star, in radians of the year, and the change from the average.
+    ///
+    /// Land and sea each take a set share of the difference between what they take in and give off, so
+    /// what they give off never falls outside the range of the starlight.
+    fn felt_along_the_orbit(&self, e: f64) -> Vec<(f64, f64)> {
+        let steps = starlight(e);
+        let felt = |capacity: f64| {
+            let rate = self.cooling * self.year / (2.0 * PI * capacity);
+            let follow = |start: f64| -> Vec<f64> {
+                let mut warmth = start;
+                let step = |(length, light): &(f64, f64)| {
+                    let change = light - 1.0;
+                    warmth = change + (warmth - change) * (-rate * length).exp();
+                    warmth
+                };
+                steps.iter().map(step).collect()
+            };
+            // It begins each year as it ended the last.
+            let from_nothing = follow(0.0).last().copied().unwrap_or(0.0);
+            follow(from_nothing / -(-2.0 * PI * rate).exp_m1())
+        };
+        let mut time = 0.0;
+        felt(self.land)
+            .into_iter()
+            .zip(felt(self.land + SEA))
+            .zip(&steps)
+            .map(|((land, sea), (length, _))| {
+                time += length;
+                (time, land + (sea - land) * self.sea)
+            })
+            .collect()
+    }
+
     /// The largest and smallest change from the average in what is given off, over all latitudes and the year.
     ///
-    /// The day's average starlight at the sine of latitude x, with the star at declination d, is `1/4 + x sin(d)/2 + 5/16
+    /// The change with distance is that of the real orbit. The rest is worked out as on a round one: the day's average
+    /// starlight at the sine of latitude x, with the star at declination d, is `1/4 + x sin(d)/2 + 5/16
     /// P2(x) P2(sin d)` and terms that are left out, of the light that falls straight down (North et al. 1981,
     /// Rev. Geophys. 19, 91, use the same series). The planet is taken to be nearest its star at midsummer
     /// in the north, which gives the largest extremes.
     fn extremes(&self, absorbed: f64, e: f64, tilt: f64) -> (f64, f64) {
-        const STEPS: i32 = 24;
         let sine = tilt.sin();
         let (summer, half_year) = (self.felt(1.0, 1.0), self.felt(2.0, 2.0));
-        let (near, near_twice) = (self.felt(0.0, 1.0), self.felt(0.0, 2.0));
         let lasting = 1.25 * (0.75 * sine.powi(2) - 0.5) * self.felt(2.0, 0.0).0;
         let (mut most, mut least) = (f64::MIN, f64::MAX);
-        for step in 0..STEPS {
-            let (s1, c1) = (2.0 * PI * f64::from(step) / f64::from(STEPS)).sin_cos();
+        for (time, everywhere) in self.felt_along_the_orbit(e) {
+            let (s1, c1) = time.sin_cos();
             let (s2, c2) = (2.0 * s1 * c1, c1 * c1 - s1 * s1);
-            let once = |felt: (f64, f64)| felt.0 * c1 + felt.1 * s1;
-            let twice = |felt: (f64, f64)| felt.0 * c2 + felt.1 * s2;
-            let everywhere = 2.0 * e * once(near) + 2.5 * e * e * twice(near_twice);
-            let hemisphere = 2.0 * sine * once(summer);
-            let belts = lasting + 1.25 * 0.75 * sine.powi(2) * twice(half_year);
+            let hemisphere = 2.0 * sine * (summer.0 * c1 + summer.1 * s1);
+            let twice = half_year.0 * c2 + half_year.1 * s2;
+            let belts = lasting + 1.25 * 0.75 * sine.powi(2) * twice;
             for x in -4..=4 {
                 let x = f64::from(x) / 4.0;
                 let change = everywhere + hemisphere * x + belts * (1.5 * x * x - 0.5);
@@ -191,6 +228,32 @@ impl Seasons {
         }
         (most * absorbed, least * absorbed)
     }
+}
+
+/// Starlight along an orbit, from the point nearest the star and all the way round: how long each step lasts, in radians of the
+/// year, and its light, where the average of the year is 1.
+///
+/// By Kepler's second law the light that falls on a planet in a step is in proportion to the angle it goes
+/// round the star. So this is exact for each step, however stretched the orbit.
+fn starlight(e: f64) -> Vec<(f64, f64)> {
+    const STEPS: i32 = 240;
+    // An orbit that is not closed has no year. This is as far as it goes.
+    let e = e.clamp(0.0, 0.999);
+    let beta = e / (1.0 + (1.0 - e * e).sqrt());
+    // Time and angle at each of a number of even steps in eccentric anomaly, which are short in time near the star.
+    let at = |step: i32| {
+        let anomaly = 2.0 * PI * f64::from(step) / f64::from(STEPS);
+        let (sin, cos) = anomaly.sin_cos();
+        let angle = anomaly + 2.0 * (beta * sin / (1.0 - beta * cos)).atan();
+        (anomaly - e * sin, angle)
+    };
+    (0..STEPS)
+        .map(|step| {
+            let (from, to) = (at(step), at(step + 1));
+            let length = to.0 - from.0;
+            (length, (to.1 - from.1) / length)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -311,6 +374,57 @@ mod tests {
     }
 
     #[test]
+    fn starlight_follows_kepler() {
+        for e in [0.0, 0.2, 0.4, 0.6, 0.7, 0.9, 0.99] {
+            let steps = starlight(e);
+            let year: f64 = steps.iter().map(|(length, _)| length).sum();
+            let light: f64 = steps.iter().map(|(length, light)| length * light).sum();
+            assert!((year / (2.0 * PI) - 1.0).abs() < 1.0e-9);
+            assert!((light / (2.0 * PI) - 1.0).abs() < 1.0e-9);
+            // Nearest and farthest, for the average of the year.
+            let average = 1.0 / (1.0 - e * e).sqrt();
+            let nearest = 1.0 / (1.0 - e).powi(2) / average;
+            let farthest = 1.0 / (1.0 + e).powi(2) / average;
+            let close = |a: f64, b: f64| (a / b - 1.0).abs() < 0.03;
+            assert!(close(steps[0].1, nearest), "{e}: {:?}", steps[0]);
+            assert!(close(steps[120].1, farthest), "{e}: {:?}", steps[120]);
+        }
+        assert!(starlight(1.0).iter().all(|(_, light)| light.is_finite()));
+    }
+
+    /// With one node or none in the light, storing heat for a while takes away as much as `felt` says.
+    #[test]
+    fn a_nearly_round_orbit_is_felt_as_one_wave() {
+        let seasons = Seasons {
+            cooling: 3.3,
+            transport: 0.6,
+            sea: 0.7,
+            year: 3.156e7,
+            land: 1.0e7,
+        };
+        let e = 0.001;
+        let (in_step, late) = seasons.felt(0.0, 1.0);
+        let largest = seasons
+            .felt_along_the_orbit(e)
+            .iter()
+            .fold(0.0_f64, |most, (_, felt)| most.max(*felt));
+        assert!((largest / (2.0 * e * in_step.hypot(late)) - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_very_stretched_orbit_gives_possible_temperatures() {
+        for real in [EARTH, MARS, VENUS, JUPITER, MOON] {
+            for e in [0.5, 0.7, 0.9, 0.99] {
+                let [coldest, night, day, hottest] = temperatures(Real { e, ..real });
+                let steps = [0.0, coldest, night, real.temp, day, hottest];
+                assert!(steps.is_sorted() && coldest > 1.0, "{e}: {steps:?}");
+                // No hotter than the ground gets with the star overhead, for day and night as far apart as here.
+                assert!(hottest < day * 2.0 / (1.0 - e).sqrt(), "{e}: {steps:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_body_that_turns_fast_has_even_days() {
         let swing = |hours: f64| {
             let [_, night, day, _] = temperatures(Real { hours, ..MOON });
@@ -321,9 +435,12 @@ mod tests {
     }
 
     #[test]
-    fn the_day_is_between_the_extremes_of_the_year_on_every_generated_body() {
+    fn the_average_and_the_day_are_between_the_extremes_of_the_year_on_every_generated_body() {
         let mut bodies = 0;
-        for (seed, mass) in (0..40).zip([0.1, 0.3, 0.7, 1.0, 1.5, 5.0, 60.0].into_iter().cycle()) {
+        // Seed 5 with 1 solar mass had a body whose average was above its hottest.
+        let sun = (0..20).map(|seed| (seed, 1.0));
+        let others = (0..40).zip([0.1, 0.3, 0.7, 1.0, 1.5, 5.0, 60.0].into_iter().cycle());
+        for (seed, mass) in sun.chain(others) {
             let mut accrete = crate::Accrete::new(seed);
             accrete.stellar_mass = mass;
             for planet in accrete.planetary_system().planets {
@@ -332,6 +449,7 @@ mod tests {
                         0.0,
                         b.min_temp_kelvin,
                         b.night_temp_kelvin,
+                        b.surface_temp_kelvin,
                         b.day_temp_kelvin,
                         b.max_temp_kelvin,
                         4.0 * b.surface_temp_kelvin,

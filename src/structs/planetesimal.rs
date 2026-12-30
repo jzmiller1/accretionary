@@ -61,6 +61,7 @@ pub struct Planetesimal {
     pub surface_temp_kelvin: f64,
     pub day_temp_kelvin: f64,
     pub night_temp_kelvin: f64,
+    /// Hottest and coldest of the year. Without air this is of day and night near the equator, and tilt has no part in it.
     pub max_temp_kelvin: f64,
     pub min_temp_kelvin: f64,
     pub boiling_point_kelvin: f64,
