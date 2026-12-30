@@ -479,6 +479,10 @@ fn outermost_planet(stellar_mass_ratio: &f64) -> f64 {
     50.0 * stellar_mass_ratio.powf(0.33)
 }
 
+///
+/// Planets do not move here once formed, so none end up closer in. Around stars of less than about 0.6 solar
+/// masses part of the habitable zone is nearer than this, and at 0.1 all of it. That none are found there
+/// says nothing about real red dwarfs, some of which have planets there.
 fn innermost_planet(stellar_mass_ratio: &f64) -> f64 {
     0.3 * stellar_mass_ratio.powf(0.33)
 }

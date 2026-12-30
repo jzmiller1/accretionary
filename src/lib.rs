@@ -203,12 +203,20 @@ mod tests {
     }
 
     #[test]
+    fn a_planet_has_the_mass_it_was_given_in_earths() {
+        let mut accrete = Accrete::new(1);
+        accrete.set_planet_earth_masses(1.0);
+        accrete.post_accretion_intensity = 0;
+        assert!((accrete.planet().earth_masses - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
     fn a_brighter_star_does_not_turn_ice_into_rock() {
         let planet = |light| {
             let mut accrete = Accrete::new(0);
             accrete.stellar_mass = 1.0;
             accrete.stellar_luminosity = Some(light);
-            accrete.planet_mass = 1.0 / crate::consts::EARTH_MASSES_PER_SOLAR_MASS;
+            accrete.set_planet_earth_masses(1.0);
             accrete.planet_a = 5.0;
             accrete.planet_e = 0.0;
             accrete.post_accretion_intensity = 0;

@@ -46,9 +46,8 @@ use serde::{Deserialize, Serialize};
 /// **planet_e** - Planet eccentricity
 /// *Default: f64 from random_eccentricity function*
 ///
-/// **planet_mass** - Planet mass in Earth masses.
-/// *Default: Random f64 in a range 3.3467202125167E-10 - 500.0*
-///
+/// **planet_mass** - Planet mass in **solar** masses, like all masses here. `set_planet_earth_masses` takes Earths.
+/// *Default: Random f64, up to 500 Earth masses*
 ///
 /// **events_log** - Optional event log. Set to `Some(vec![])` to record state-transition
 /// events (planet creation, coalescence, capture, bombardment, etc.). Recording clones the
@@ -108,7 +107,16 @@ impl Accrete {
         }
     }
 
+    /// Sets the mass of the planet that `planet` makes, in Earth masses.
+    pub fn set_planet_earth_masses(&mut self, earth_masses: f64) {
+        self.planet_mass = earth_masses / EARTH_MASSES_PER_SOLAR_MASS;
+    }
+
     /// The star the settings describe.
+    ///
+    /// # Panics
+    ///
+    /// If no star is like that: see `PrimaryStar::try_observed`. So do `planetary_system` and `planet`.
     pub fn star(&self) -> PrimaryStar {
         PrimaryStar::observed(
             self.stellar_mass,

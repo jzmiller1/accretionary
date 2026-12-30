@@ -34,15 +34,16 @@ request at a time. Replaced so far:
 | Size of giants | Fortney, Marley and Barnes 2007, table 4; Thorngren et al. 2016 for their cores |
 | Size of bodies as heavy as a star | that of a star, from the table above |
 | Size of smaller planets with gas | Müller et al. 2024 |
-| Which rocky bodies have air | Berta-Thompson et al. (arXiv 2507.02136v2, a preprint), after Zahnle and Catling 2017 |
+| Which rocky bodies have air | Berta-Thompson et al. 2026, after Zahnle and Catling 2017 |
 | Temperature under an atmosphere | Robinson and Catling 2012; Kopparapu et al. 2014 for where oceans boil or freeze |
 | Heat from inside giants | Li et al. 2018 for Jupiter; scaled by mass, which is a rule of thumb |
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
 | How far out a moon can be | Rosario-Franco et al. 2020 |
 | Tilt | every direction equally likely: Kokubo and Ida 2007; Miguel and Brunini 2010. An extrapolation for giants |
 
-No source, rules of thumb: which planets end in a 3:2 resonance, tectonic activity, magnetic fields, rings, and how much gas and water a world has.
-Not replaced yet: how planets form, which is still Dole's model of 1969.
+No source, rules of thumb: the hottest and coldest of the year, which planets end in a 3:2 resonance, tectonic activity, magnetic fields, rings, and how much gas and water a world has.
+Not replaced yet: how planets form, which is still Dole's model of 1969. It gives gas to
+fewer planets of 5 to 17 Earth masses than those seen in transit seem to have, and makes none in the habitable zones of the smallest stars.
 
 | Different from accrete 0.2.3 | |
 |---|---|
@@ -66,7 +67,9 @@ assert!(!system.planets.is_empty());
 ```
 
 The same seed and settings give the same system. `Accrete::planet()` makes one planet from
-`planet_a`, `planet_e` and `planet_mass`; the settings are described on `Accrete`.
+`planet_a`, `planet_e` and `planet_mass`, which is in solar masses; `set_planet_earth_masses` takes
+Earths. The settings are described on `Accrete`. A star that cannot exist, such as one with a negative age,
+is a panic; `PrimaryStar::try_observed` gives an error instead.
 
 ```bash
 cargo run --example system -- 123 0.9   # print a system

@@ -87,7 +87,7 @@ pub const HOURS_PER_DAY: f64 = 24.0;
 /// Units of years. The upper end of the range Starform and StarGen draw a system's age from.
 pub const MAX_SYSTEM_AGE: f64 = 6.0e9;
 
-/// Units of bars. Thinner gas is counted as none: it neither warms a surface. Mars has 0.006.
+/// Units of bars. Thinner gas is counted as none, as it hardly warms a surface. Mars has 0.006.
 pub const THINNEST_AIR: f64 = 1.0e-3;
 
 pub const CM_PER_AU: f64 = 1.495978707E13;

@@ -210,6 +210,10 @@ fn soft(v: &f64, max: &f64, min: &f64) -> f64 {
 }
 
 /// Sets the average day and night temperatures (StarGen's `high_temp` and `low_temp`), and the hottest and coldest of the year.
+///
+/// All four are StarGen's formulas, which name no source. The last two are not a model of seasons: they lie
+/// farthest apart on a planet that stands upright, where a round orbit has no seasons, and closest on one
+/// that lies on its side.
 pub fn get_day_night_temp_kelvin(planet: &mut Planetesimal) {
     let Planetesimal {
         surface_pressure_bar,
