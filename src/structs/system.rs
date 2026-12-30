@@ -571,24 +571,32 @@ mod tests {
     fn a_red_giant_swallows_the_planets_it_reaches() {
         // An example, not a model of the Sun: that will be about 1.2 AU in radius, by Schröder and Smith
         // (2008), MNRAS 386, 155, table 1.
-        let of = |light, temp| {
-            let mut accrete = crate::Accrete::new(0);
+        let of = |seed, light, temp| {
+            let mut accrete = crate::Accrete::new(seed);
             accrete.stellar_mass = 1.0;
             accrete.stellar_luminosity = Some(light);
             accrete.stellar_surface_temp = Some(temp);
             accrete.planetary_system()
         };
-        let (young, giant) = (of(1.0, 5772.0), of(2500.0, 3500.0));
-        let radius = giant.primary_star.stellar_radius_au;
-        assert!((0.63..0.64).contains(&radius), "{radius}");
-        let orbits = |system: &System| -> Vec<_> {
-            let of = |p: &Planetesimal| (p.id.clone(), p.a, p.e, p.mass);
-            system.planets.iter().map(of).collect()
-        };
-        let mut left = orbits(&young);
-        left.retain(|(_, a, e, _)| a * (1.0 - e) > radius);
-        assert!(!left.is_empty() && left.len() < young.planets.len());
-        assert_eq!(orbits(&giant), left);
+        // In 168 a planet swells into its ring in the giant's light, which adds to its mass.
+        for seed in [0, 168] {
+            let (young, giant) = (of(seed, 1.0, 5772.0), of(seed, 2500.0, 3500.0));
+            let radius = giant.primary_star.stellar_radius_au;
+            assert!((0.63..0.64).contains(&radius), "{radius}");
+            let mut left = young.planets.clone();
+            left.retain(|p| p.a * (1.0 - p.e) > radius);
+            assert!(!left.is_empty() && left.len() < young.planets.len());
+            assert_eq!(left.len(), giant.planets.len());
+            for (before, after) in left.iter().zip(&giant.planets) {
+                assert_eq!(
+                    (&before.id, before.a, before.e),
+                    (&after.id, after.a, after.e)
+                );
+                let [was, is] = [before, after]
+                    .map(|p| p.mass + p.rings.iter().map(|ring| ring.mass).sum::<f64>());
+                assert!((is / was - 1.0).abs() < 1.0e-12, "{}", before.id);
+            }
+        }
     }
 
     #[test]

@@ -193,9 +193,13 @@ mod tests {
             assert_eq!(left.clone().count(), old.planets.len());
             for (before, after) in left.zip(&old.planets) {
                 assert_eq!(
-                    (before.a, before.e, before.mass, before.is_gas_giant),
-                    (after.a, after.e, after.mass, after.is_gas_giant)
+                    (before.a, before.e, before.is_gas_giant),
+                    (after.a, after.e, after.is_gas_giant)
                 );
+                // A planet that swells can take up a ring, but nothing is gained or lost.
+                let [was, is] = [before, after]
+                    .map(|p| p.mass + p.rings.iter().map(|ring| ring.mass).sum::<f64>());
+                assert!((is / was - 1.0).abs() < 1.0e-12);
                 assert_eq!(before.ice_share, after.ice_share);
                 if !before.is_gas_giant {
                     assert_eq!(before.radius, after.radius);
