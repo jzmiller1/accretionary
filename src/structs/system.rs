@@ -116,8 +116,7 @@ impl System {
                 if p.orbit_clearing < 1.0 {
                     p.is_dwarf_planet = true;
                 }
-                p.orbit_zone = orbital_zone(stellar_luminosity, p.distance_to_primary_star);
-                p.ice_share = size::ice_at_formation(p.orbit_zone);
+                p.take_up_ice(stellar_luminosity);
                 p.radius = size::radius_km(
                     p.mass,
                     p.is_gas_giant,
@@ -354,8 +353,13 @@ fn coalesce_two_planets(
     coalesced.is_gas_giant = a.is_gas_giant || b.is_gas_giant;
     if !coalesced.is_moon {
         coalesced.distance_to_primary_star = new_axis;
+        for moon in &mut coalesced.moons {
+            moon.distance_to_primary_star = new_axis;
+        }
     }
-    coalesced.ice_share = (a.mass * a.ice_share + b.mass * b.ice_share) / new_mass;
+    let average = |of: fn(&Planetesimal) -> f64| (a.mass * of(a) + b.mass * of(b)) / new_mass;
+    coalesced.ice_share = average(|body| body.ice_share);
+    coalesced.nitrogen_share = average(|body| body.nitrogen_share);
     coalesced.radius = size::radius_km(
         coalesced.mass,
         coalesced.is_gas_giant,
@@ -593,6 +597,54 @@ mod tests {
         planet.moons = vec![merged];
         moons_to_rings(&mut planet, None);
         assert_eq!((planet.moons.len(), planet.rings.len()), (1, 0));
+    }
+
+    /// Nitrogen came with ice from 5.4 AU outward, and as much as Titan's from 9.6.
+    #[test]
+    fn a_body_keeps_its_nitrogen_wherever_it_goes() {
+        let earths = |n: f64| n / EARTH_MASSES_PER_SOLAR_MASS;
+        let formed = |a: f64, mass: f64| {
+            let mut body = body(a, earths(mass), 5000.0);
+            body.take_up_ice(&1.0);
+            body
+        };
+        let share = |a: f64| formed(a, 1.0).nitrogen_share;
+        assert_eq!((share(5.2), share(9.7)), (0.0, 1.0));
+        assert!((share(6.9) - 0.46).abs() < 0.01 && (share(7.9) - 0.69).abs() < 0.01);
+
+        // Captured by a giant farther out.
+        let mut rng = ChaCha8Rng::seed_from_u64(1);
+        let planet = capture_moon(formed(7.9, 300.0), formed(6.9, 0.02), &1.0, &mut rng, None);
+        assert_eq!(planet.moons[0].nitrogen_share, share(6.9));
+        // And after its climate is worked out, twice.
+        let star = PrimaryStar::new(1.0);
+        let mut moon = planet.moons[0].clone();
+        for _ in 0..2 {
+            moon.derive_planetary_environment(&star, &planet.mass, &mut rng);
+            assert_eq!(moon.nitrogen_share, share(6.9));
+        }
+
+        // Merged with a body three times as heavy.
+        for (first, second) in [(5.2, 9.7), (9.7, 5.2)] {
+            let mass = |a: f64| if a > 9.0 { 3.0 } else { 1.0 };
+            let (first, second) = (formed(first, mass(first)), formed(second, mass(second)));
+            let merged = coalesce_two_planets(&first, &second, &1.0, None);
+            assert!((merged.nitrogen_share - 0.75).abs() < 1.0e-12);
+        }
+    }
+
+    #[test]
+    fn moons_move_with_a_planet_that_merges() {
+        let mass = 10.0 / EARTH_MASSES_PER_SOLAR_MASS;
+        let mut planet = body(5.0, mass, 12_000.0);
+        let mut moon = body(0.01, 1.0e-9, 500.0);
+        moon.is_moon = true;
+        moon.distance_to_primary_star = 5.0;
+        planet.moons.push(moon);
+        let merged = coalesce_two_planets(&planet, &body(5.001, mass, 12_000.0), &1.0, None);
+        assert!(merged.a > 5.0);
+        assert_eq!(merged.distance_to_primary_star, merged.a);
+        assert_eq!(merged.moons[0].distance_to_primary_star, merged.a);
     }
 
     #[test]

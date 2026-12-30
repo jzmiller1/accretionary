@@ -27,6 +27,9 @@ pub struct Planetesimal {
     /// Share of ice, by mass, in what the body formed from. A star that brightens later does not change
     /// it: no ice is taken away, not even from bodies now too warm to keep it on the surface.
     pub ice_share: f64,
+    /// Nitrogen that came with the ice, for the body's mass, where Titan is 1: see
+    /// `climate::nitrogen_from_ice`. Like the ice, it stays the same wherever the body goes.
+    pub nitrogen_share: f64,
     // equatorial radius, km
     pub radius: f64,
     pub earth_radii: f64,
@@ -99,6 +102,7 @@ impl Planetesimal {
             earth_masses: 0.0,
             orbit_zone: 0,
             ice_share: 0.0,
+            nitrogen_share: 0.0,
             radius: 0.0,
             earth_radii: 0.0,
             density: 0.0,
@@ -156,6 +160,7 @@ impl Planetesimal {
             earth_masses: 0.0,
             orbit_zone: 0,
             ice_share: 0.0,
+            nitrogen_share: 0.0,
             radius: 0.0,
             earth_radii: 0.0,
             density: 0.0,
@@ -270,7 +275,8 @@ impl Planetesimal {
                 distance: star_distance,
                 luminosity: *stellar_luminosity,
                 star_temp: *stellar_surface_temp,
-                icy: self.has_icy_surface(),
+                ice: self.surface_ice(),
+                nitrogen: self.nitrogen_share,
             }
             .climate(rng);
             if has_air && climate.pressure_bar >= THINNEST_AIR {
@@ -311,9 +317,22 @@ impl Planetesimal {
         self.magnetosphere = self.is_gas_giant || self.tectonic_activity;
     }
 
-    /// Whether ice lasts on the surface: the body formed with some, and is where it does not melt.
-    pub fn has_icy_surface(&self) -> bool {
-        self.ice_share > 0.0 && self.orbit_zone > 1
+    /// Makes the body of what is found on its orbit, in the light its star had when planets formed.
+    pub(crate) fn take_up_ice(&mut self, formation_luminosity: &f64) {
+        self.orbit_zone = orbital_zone(formation_luminosity, self.a);
+        self.ice_share = size::ice_at_formation(self.orbit_zone);
+        let black_body = eff_temp(&formation_luminosity.sqrt(), &self.a, &0.0);
+        self.nitrogen_share = climate::nitrogen_from_ice(black_body, self.ice_share);
+    }
+
+    /// Share of the surface under ice the body formed with. None lasts inside the snow line. Beyond it, bodies
+    /// of half ice are covered, and others in proportion, which is a rule of thumb.
+    pub fn surface_ice(&self) -> f64 {
+        if self.orbit_zone > 1 {
+            (self.ice_share / size::ICE_BEYOND_SNOW_LINE).min(1.0)
+        } else {
+            0.0
+        }
     }
 
     /// A small body on an orbit between these bounds, made of what is found there.
@@ -326,8 +345,7 @@ impl Planetesimal {
         let mut random_body =
             Planetesimal::new(planetesimal_inner_bound, planetesimal_outer_bound, rng);
         random_body.mass = rng.gen_range(PLANETESIMAL_MASS..PROTOPLANET_MASS * 1.0e5);
-        random_body.orbit_zone = orbital_zone(formation_luminosity, random_body.a);
-        random_body.ice_share = size::ice_at_formation(random_body.orbit_zone);
+        random_body.take_up_ice(formation_luminosity);
         // Too small to hold gas, so neither distance nor light matters.
         random_body.radius =
             size::radius_km(random_body.mass, false, random_body.ice_share, 1.0, 1.0);
@@ -369,7 +387,8 @@ impl Planetesimal {
             mass,
             earth_masses: 0.0,
             orbit_zone: 0,
-            ice_share: size::ice_at_formation(orbital_zone(formation_luminosity, a)),
+            ice_share: 0.0,
+            nitrogen_share: 0.0,
             radius: 0.0,
             earth_radii: 0.0,
             density: 0.0,
@@ -410,6 +429,8 @@ impl Planetesimal {
             has_collision: false,
             id,
         };
+
+        random_planet.take_up_ice(formation_luminosity);
 
         for _i in 0..post_accretion_intensity {
             let Planetesimal { a, e, mass, .. } = random_planet;

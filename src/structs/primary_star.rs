@@ -49,9 +49,10 @@ impl PrimaryStar {
     /// is not known is that of a main-sequence star of the same mass. Give at least the light and
     /// temperature for giants and other evolved stars.
     ///
-    /// An unknown age is the star's hydrogen-burning life, but at most `MAX_SYSTEM_AGE`. Below 0.075
-    /// solar masses the light depends on the age, and that of the youngest is not modelled: bodies of
-    /// less than 100 million years get the light of that age, which is too little.
+    /// An unknown age is the star's hydrogen-burning life, but at most `MAX_SYSTEM_AGE`. The light
+    /// and size of brown dwarfs depend on the age, and so do those of stars of less than half a solar mass
+    /// in their first billion years. Those of less than 100 million years get what they have at that age,
+    /// which is too little.
     ///
     /// # Panics
     ///
@@ -95,7 +96,7 @@ impl PrimaryStar {
         let (stellar_radius_au, stellar_surface_temp) = match surface_temp {
             Some(temp) => (radius_from_light(stellar_luminosity, temp), temp),
             None => {
-                let radius = main_sequence::radius_au(stellar_mass);
+                let radius = main_sequence::radius_au(stellar_mass, age);
                 (radius, stellar_surface_temp(radius, stellar_luminosity))
             }
         };
@@ -133,14 +134,13 @@ impl PrimaryStar {
         })
     }
 
-    /// The light the planets grew in: that of a main-sequence star of this mass, however bright the
-    /// star has become since. It decides which planets could hold on to gas, and which formed with ice.
+    /// The light the planets grew in: that of a star of this mass at 100 million years, the youngest
+    /// modelled, however bright it has become since. It decides which planets could hold on to gas, and which formed with ice.
     ///
-    /// Neither is quite right for the few million years in which planets form. Young stars differ from
-    /// their main-sequence light, and brown dwarfs are brighter than at 100 million years, the youngest
-    /// modelled, which is used for them.
+    /// Planets form in the first few million years, when stars differ from this. Small ones and brown
+    /// dwarfs are much brighter then.
     pub fn formation_luminosity(&self) -> f64 {
-        main_sequence::luminosity(self.stellar_mass, main_sequence::YOUNGEST_COOLING)
+        main_sequence::luminosity(self.stellar_mass, main_sequence::YOUNGEST)
     }
 }
 
@@ -312,7 +312,7 @@ mod tests {
                 dwarf(age).stellar_luminosity,
                 dwarf(1.0e8).stellar_luminosity
             );
-            assert!((2800.0..3300.0).contains(&dwarf(age).stellar_surface_temp));
+            assert!((2450.0..2600.0).contains(&dwarf(age).stellar_surface_temp));
         }
         assert!(dwarf(1.0e9).stellar_luminosity < dwarf(1.0e8).stellar_luminosity);
         // What it was when its planets formed does not depend on how old it is now.
@@ -322,12 +322,12 @@ mod tests {
         );
     }
 
-    /// The temperature follows here from the light and a fixed radius. The same paper has a fit for it:
-    /// Burrows et al. (2001), equation 2.
+    /// Once settled, the temperature follows from the light and a fixed radius. The same paper has a fit for
+    /// it: Burrows et al. (2001), equation 2.
     #[test]
     fn brown_dwarfs_are_as_hot_as_their_paper_says() {
         for mass in [0.02, 0.03, 0.05, 0.07] {
-            for age in [1.0e8, 1.0e9, 5.0e9] {
+            for age in [1.0e9, 5.0e9] {
                 let theirs = 1550.0 * (1.0e9_f64 / age).powf(0.32) * (mass / 0.05_f64).powf(0.83);
                 let ours = PrimaryStar::observed(mass, None, None, Some(age)).stellar_surface_temp;
                 assert!(
@@ -336,6 +336,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// At the join between brown dwarfs and stars. A heavier star used to be up to 13 times dimmer.
+    #[test]
+    fn planets_of_a_heavier_star_do_not_form_with_more_ice() {
+        let mut last = 0.0;
+        for step in 0..=20 {
+            let star = PrimaryStar::new(0.068 + 0.001 * f64::from(step));
+            let snow_line = 4.0 * star.formation_luminosity().sqrt();
+            assert!(snow_line > last, "{star:?}: {snow_line} AU after {last}");
+            last = snow_line;
+        }
+        assert!((0.14..0.18).contains(&last), "{last} AU");
     }
 
     #[test]

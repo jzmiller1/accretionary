@@ -226,9 +226,6 @@ mod tests {
         assert!((now.earth_radii - 1.36).abs() < 1e-9);
         assert_eq!(now.earth_radii, later.earth_radii);
         // The surface is another matter.
-        assert_eq!(
-            (now.has_icy_surface(), later.has_icy_surface()),
-            (true, false)
-        );
+        assert_eq!((now.surface_ice(), later.surface_ice()), (1.0, 0.0));
     }
 }
