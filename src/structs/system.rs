@@ -423,6 +423,9 @@ pub(crate) fn finish_planet(planet: &mut Planetesimal, star: &PrimaryStar, seed:
         planet.mass += fallen.iter().map(|ring| ring.mass).sum::<f64>();
         planet.derive_planetary_environment(star, &star.stellar_mass, &mut own_rng(&planet.id));
     }
+    // Bodies that merged since it formed changed its mass and orbit too.
+    planet.orbit_clearing = clearing_neightbourhood(&planet.mass, &planet.a, &star.stellar_mass);
+    planet.is_dwarf_planet = planet.orbit_clearing < 1.0;
     for mut moon in moons {
         let mut moon_rng = own_rng(&moon.id);
         if moon.a <= outermost_moon(planet, &star.stellar_mass, moon.e) {
@@ -692,6 +695,39 @@ mod tests {
             (again.rings, again.moons.len()),
             (planet.rings.clone(), planet.moons.len())
         );
+    }
+
+    #[test]
+    fn dwarf_planets_are_told_by_their_final_mass_and_orbit() {
+        // Just too light to clear its orbit, until a ring of 5% of its mass falls on it. And the other way
+        // round: one that was marked as clearing its orbit, but does not.
+        let dwarf = 0.99 / 807.0 / EARTH_MASSES_PER_SOLAR_MASS;
+        for (ring_mass, was_dwarf, score) in [(0.05 * dwarf, true, 1.0395), (0.0, false, 0.99)] {
+            let mut planet = body(1.0, dwarf, 0.0);
+            planet.is_dwarf_planet = was_dwarf;
+            planet.rings.push(Ring {
+                a: 1.0e-9,
+                mass: ring_mass,
+                width: 0.0,
+                id: String::new(),
+            });
+            finish_planet(&mut planet, &PrimaryStar::new(1.0), 1);
+            assert!((planet.orbit_clearing - score).abs() < 1.0e-9);
+            assert_eq!(planet.is_dwarf_planet, score < 1.0);
+        }
+
+        // Seeds 0 to 40 of this star have planets that merged after they formed.
+        for seed in 0..40 {
+            let mut accrete = crate::Accrete::new(seed);
+            accrete.stellar_mass = 1.2;
+            for p in accrete.planetary_system().planets {
+                assert_eq!(
+                    p.orbit_clearing,
+                    clearing_neightbourhood(&p.mass, &p.a, &1.2)
+                );
+                assert_eq!(p.is_dwarf_planet, p.orbit_clearing < 1.0);
+            }
+        }
     }
 
     /// A ring that brings down a second one when it falls.
