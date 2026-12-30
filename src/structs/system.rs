@@ -568,47 +568,6 @@ mod tests {
     }
 
     #[test]
-    fn the_real_moon_is_within_the_limit_and_generated_ones_are_too() {
-        let earth = body(1.0, 3.0e-6, 6378.0);
-        let limit = outermost_moon(&earth, &1.0, 0.055);
-        assert!((0.0026..0.006).contains(&limit), "{limit} AU");
-
-        let mut moons = 0;
-        for seed in 0..20 {
-            let system = crate::Accrete::new(seed).planetary_system();
-            for planet in &system.planets {
-                for moon in &planet.moons {
-                    let star = &system.primary_star.stellar_mass;
-                    assert!(moon.a > 0.0 && moon.a <= outermost_moon(planet, star, moon.e));
-                    moons += 1;
-                }
-            }
-        }
-        assert!(moons > 50, "{moons}");
-    }
-
-    /// Two moons of 50 Earths with gas, round a planet of five Jupiters where Jupiter is. Taken to be as near
-    /// the Sun as they are to the planet, they swelled and broke up into a ring.
-    #[test]
-    fn merging_moons_get_the_light_that_falls_on_their_planet() {
-        let mass = 50.0 / EARTH_MASSES_PER_SOLAR_MASS;
-        let mut moon = body(0.002_65, mass, 50_000.0);
-        moon.is_moon = true;
-        moon.is_gas_giant = true;
-        moon.distance_to_primary_star = 5.0;
-        let merged = coalesce_two_planets(&moon, &moon, &1.0, None);
-        assert_eq!(
-            merged.radius,
-            size::radius_km(2.0 * mass, true, 0.0, 5.0, 1.0)
-        );
-
-        let mut planet = body(5.0, 0.005, 75_000.0);
-        planet.moons = vec![merged];
-        moons_to_rings(&mut planet, None);
-        assert_eq!((planet.moons.len(), planet.rings.len()), (1, 0));
-    }
-
-    #[test]
     fn a_red_giant_swallows_the_planets_it_reaches() {
         // Near the tip of the giant branch the Sun will be 0.63 AU in radius.
         let of = |light, temp| {
@@ -650,6 +609,47 @@ mod tests {
         let (planets, mut more) = (finish(start), finish(with_more));
         assert_eq!(more.remove(0).id, "extra 0.8");
         assert_eq!(more, planets);
+    }
+
+    #[test]
+    fn the_real_moon_is_within_the_limit_and_generated_ones_are_too() {
+        let earth = body(1.0, 3.0e-6, 6378.0);
+        let limit = outermost_moon(&earth, &1.0, 0.055);
+        assert!((0.0026..0.006).contains(&limit), "{limit} AU");
+
+        let mut moons = 0;
+        for seed in 0..20 {
+            let system = crate::Accrete::new(seed).planetary_system();
+            for planet in &system.planets {
+                for moon in &planet.moons {
+                    let star = &system.primary_star.stellar_mass;
+                    assert!(moon.a > 0.0 && moon.a <= outermost_moon(planet, star, moon.e));
+                    moons += 1;
+                }
+            }
+        }
+        assert!(moons > 50, "{moons}");
+    }
+
+    /// Two moons of 50 Earths with gas, round a planet of five Jupiters where Jupiter is. Taken to be as near
+    /// the Sun as they are to the planet, they swelled and broke up into a ring.
+    #[test]
+    fn merging_moons_get_the_light_that_falls_on_their_planet() {
+        let mass = 50.0 / EARTH_MASSES_PER_SOLAR_MASS;
+        let mut moon = body(0.002_65, mass, 50_000.0);
+        moon.is_moon = true;
+        moon.is_gas_giant = true;
+        moon.distance_to_primary_star = 5.0;
+        let merged = coalesce_two_planets(&moon, &moon, &1.0, None);
+        assert_eq!(
+            merged.radius,
+            size::radius_km(2.0 * mass, true, 0.0, 5.0, 1.0)
+        );
+
+        let mut planet = body(5.0, 0.005, 75_000.0);
+        planet.moons = vec![merged];
+        moons_to_rings(&mut planet, None);
+        assert_eq!((planet.moons.len(), planet.rings.len()), (1, 0));
     }
 
     /// Nitrogen came with ice from 5.4 AU outward, and as much as Titan's from 9.6.

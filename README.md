@@ -30,6 +30,7 @@ request at a time. Replaced so far:
 |---|---|
 | Light and size of stars and brown dwarfs | Pecaut and Mamajek 2013 (table version 2022.04.16); Burrows et al. 2001; Baraffe et al. 2015 for young small ones |
 | Habitable zone | Kopparapu et al. 2014 |
+| Planets swallowed by their star | those that come below the surface it has now. Its tides, and any larger size before, are left out, so more are lost in fact: Villaver et al. 2014 |
 | Size of solid bodies | Fortney, Marley and Barnes 2007, table 1 |
 | Size of giants | Fortney, Marley and Barnes 2007, table 4; Thorngren et al. 2016 for their cores |
 | Size of bodies as heavy as a star | that of a star, from the table above |
@@ -39,7 +40,6 @@ request at a time. Replaced so far:
 | Heat from inside giants | Li et al. 2018 for Jupiter; scaled by mass, which is a rule of thumb |
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
 | How far out a moon can be | Rosario-Franco et al. 2020 |
-| Planets swallowed by their star | those that come below the surface it has now. Its tides, and any larger size before, are left out, so more are lost in fact: Villaver et al. 2014 |
 | Tilt | every direction equally likely: Kokubo and Ida 2007; Miguel and Brunini 2010. An extrapolation for giants |
 
 No source, rules of thumb: the hottest and coldest of the year, which planets end in a 3:2 resonance, tectonic activity, magnetic fields, rings, and how much gas and water a world has.
