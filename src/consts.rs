@@ -44,9 +44,6 @@ pub const EARTH_RADIUS_IN_KM: f64 = 6378.0;
 /// Units of cm/sec2
 pub const EARTH_ACCELERATION: f64 = 981.0;
 
-/// Units of degrees
-pub const EARTH_AXIAL_TILT: f64 = 23.4;
-
 /// Units of degrees Kelvin
 pub const EARTH_EXOSPHERE_TEMP: f64 = 1273.0;
 

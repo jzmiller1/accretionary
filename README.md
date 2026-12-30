@@ -38,6 +38,10 @@ request at a time. Replaced so far:
 | Heat from inside giants | Li et al. 2018 for Jupiter; scaled by mass, which is a rule of thumb |
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
 | How far out a moon can be | Domingos, Winter and Yokoyama 2006 |
+| Tilt | every direction equally likely: Kokubo and Ida 2007; Miguel and Brunini 2010 |
+
+No source, rules of thumb: tectonic activity, magnetic fields, rings, and how much gas and water a world has.
+Not replaced yet: how planets form, which is still Dole's model of 1969.
 
 | Different from accrete 0.2.3 | |
 |---|---|

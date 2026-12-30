@@ -225,7 +225,8 @@ impl Planetesimal {
         self.density = volume_density(&self.mass, &self.radius);
         self.orbital_period_days = period(&self.a, &self.mass, primary_mass);
         self.day_hours = day_length(self, primary_mass, age);
-        self.axial_tilt = inclination(&self.a, rng);
+        let locked = check_tidal_lock(self.day_hours, self.orbital_period_days);
+        self.axial_tilt = axial_tilt(locked || self.resonant_period, rng);
         self.escape_velocity = escape_vel(&self.mass, &self.radius);
         self.surface_accel = acceleration(&self.mass, &self.radius);
         self.rms_velocity = rms_vel(
@@ -297,21 +298,13 @@ impl Planetesimal {
         self.escape_velocity_km_per_sec = self.escape_velocity / CM_PER_KM;
         self.is_tidally_locked = check_tidal_lock(self.day_hours, self.orbital_period_days);
 
-        // Probability of planet have a tectonic activity:
-        // 1) planet locked close to the star due to one side of planet being hotter than other
-        // 2) planet mass is within 0.5-1.5 of Earth mass
-        // 3) planet had collision
-        self.tectonic_activity = (!self.is_gas_giant)
-            && (self.is_tidally_locked
-                || self.earth_masses > 0.5 && self.earth_masses < 1.5
-                || self.has_collision);
+        // Rules of thumb of accrete, with no source. Volcanoes and moving plates on rocky bodies of
+        // about Earth's mass, or that were formed by a large collision.
+        self.tectonic_activity =
+            !self.is_gas_giant && ((0.5..1.5).contains(&self.earth_masses) || self.has_collision);
 
-        // Probability of planet have a magnetosphere:
-        // 1) planet is gas giant
-        // 2) planet have tectonic activity
-        // 3) planet have atmosphere
-        self.magnetosphere =
-            self.is_gas_giant || self.tectonic_activity || self.surface_pressure_bar > 0.0;
+        // A magnetic field needs a moving, conducting inside. Air does not make one: Venus has none.
+        self.magnetosphere = self.is_gas_giant || self.tectonic_activity;
     }
 
     pub fn random_outer_body(
