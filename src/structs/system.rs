@@ -1,3 +1,4 @@
+use crate::consts::KM_PER_AU;
 use crate::enviro::*;
 use crate::events_log::accrete_event::AccreteEvents;
 use crate::events_log::event_source::EventSource;
@@ -392,7 +393,7 @@ fn outermost_moon(planet: &Planetesimal, stellar_mass: &f64, moon_e: f64) -> f64
 }
 
 /// Works out the environment of a planet and its moons, now that its orbit is final. Moons that are too
-/// far out to stay are let go.
+/// far out to stay are let go, and rings that reach down to the planet fall on it.
 ///
 /// Each body draws from random numbers of its own, which follow from the seed and its id. So a body
 /// more or less, or another order, changes no other body.
@@ -407,6 +408,9 @@ pub(crate) fn finish_planet(planet: &mut Planetesimal, star: &PrimaryStar, seed:
 
     let moons = std::mem::take(&mut planet.moons);
     planet.derive_planetary_environment(star, &star.stellar_mass, &mut own_rng(&planet.id));
+    // The planet may have grown since the ring formed, or swollen in brighter light.
+    let radius = planet.radius / KM_PER_AU;
+    planet.rings.retain(|ring| ring.edges().0 > radius);
     for mut moon in moons {
         let mut moon_rng = own_rng(&moon.id);
         if moon.a <= outermost_moon(planet, &star.stellar_mass, moon.e) {
@@ -464,12 +468,17 @@ fn capture_moon(
     planet
 }
 
+/// Moons whose orbit takes them to where the planet's tides pull them apart become rings there.
+///
+/// Nothing holds a moon together but its own gravity here, which is right for large ones. Small solid moons can
+/// last nearer in. All of the moon stays in the ring, even if it would have hit the planet: a rule of
+/// thumb.
 fn moons_to_rings(planet: &mut Planetesimal, mut events_log: Option<&mut AccreteEvents>) {
     let mut next_moons = Vec::new();
     for m in planet.moons.iter_mut() {
-        let roche_limit = roche_limit_au(&planet.mass, &m.mass, &m.radius);
+        let roche_limit = fluid_roche_limit_au(&planet.mass, &m.mass, &m.radius);
         let moon_perhelion = perihelion_distance(&m.a, &m.e);
-        if moon_perhelion <= roche_limit * 2.0 {
+        if moon_perhelion <= roche_limit {
             let ring = Ring::from_planet(roche_limit, m);
             ring.event(
                 format!("moon_to_ring:{}:{}", planet.id, m.id).as_str(),
@@ -504,7 +513,7 @@ fn innermost_planet(stellar_mass_ratio: &f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::consts::{EARTH_MASSES_PER_SOLAR_MASS, KM_PER_AU};
+    use crate::consts::EARTH_MASSES_PER_SOLAR_MASS;
 
     fn body(a: f64, mass: f64, radius: f64) -> Planetesimal {
         let mut body = Planetesimal::new(&0.3, &50.0, &mut ChaCha8Rng::seed_from_u64(1));
@@ -597,6 +606,42 @@ mod tests {
         planet.moons = vec![merged];
         moons_to_rings(&mut planet, None);
         assert_eq!((planet.moons.len(), planet.rings.len()), (1, 0));
+    }
+
+    /// A rocky moon of a giant used to leave its ring inside the giant, which is much less dense.
+    #[test]
+    fn a_ring_is_where_its_moon_broke_up_and_outside_the_planet() {
+        let mut planet = body(5.2, 9.55e-4, 71_492.0);
+        // Io, on an orbit that it would not survive, and where it is.
+        let io = |a_km: f64| {
+            let mut io = body(a_km / KM_PER_AU, 4.49e-8, 1821.6);
+            io.is_moon = true;
+            io
+        };
+        planet.moons = vec![io(120_000.0), io(421_700.0)];
+        moons_to_rings(&mut planet, None);
+        assert_eq!((planet.moons.len(), planet.rings.len()), (1, 1));
+        let radii = planet.rings[0].a * KM_PER_AU / planet.radius;
+        assert!((1.7..1.75).contains(&radii), "{radii}");
+
+        // One left where the planet has grown to.
+        let mut low = planet.rings[0].clone();
+        low.a = 60_000.0 / KM_PER_AU;
+        planet.rings.push(low);
+        planet.is_gas_giant = true;
+        finish_planet(&mut planet, &PrimaryStar::new(1.0), 1);
+        assert_eq!(planet.rings.len(), 1);
+
+        let mut rings = 0;
+        for seed in 0..20 {
+            for planet in crate::Accrete::new(seed).planetary_system().planets {
+                for ring in &planet.rings {
+                    assert!(ring.edges().0 * KM_PER_AU > planet.radius);
+                    rings += 1;
+                }
+            }
+        }
+        assert!(rings > 200, "{rings}");
     }
 
     /// Nitrogen came with ice from 5.4 AU outward, and as much as Titan's from 9.6.

@@ -54,6 +54,16 @@ pub fn roche_limit_au(planet_mass: &f64, moon_mass: &f64, moon_radius: &f64) -> 
     moon_radius / KM_PER_AU * (2.0 * (planet_mass / moon_mass)).powf(1.0 / 3.0)
 }
 
+/// Distance from the planet in AU at which its tides pull apart a moon that only its own gravity holds
+/// together. Masses in solar masses, the moon's radius in km.
+///
+/// Roche (1849): 2.44 planet radii times the cube root of the planet's density over the moon's. In the moon's
+/// radius and the two masses it is the same, whatever the size of the planet. `roche_limit_au` is for a
+/// moon that keeps its shape, about half as far out.
+pub fn fluid_roche_limit_au(planet_mass: &f64, moon_mass: &f64, moon_radius: &f64) -> f64 {
+    2.44 * moon_radius / KM_PER_AU * (planet_mass / moon_mass).cbrt()
+}
+
 /// Hill sphere radius for planet / moon system in AU.
 pub fn hill_sphere_au(
     planet_axis: &f64,
@@ -114,5 +124,16 @@ mod tests {
         let earth_moon_roche_limit =
             roche_limit_au(&earth_mass, &moon_mass, &moon_radius) * KM_PER_AU;
         assert!(earth_moon_roche_limit > 9400.0 && earth_moon_roche_limit < 9600.0);
+    }
+
+    /// Saturn's bright rings end 136,775 km from its center. They are of ice, here a moon of 200 km. The
+    /// limit is 6% short of that.
+    #[test]
+    fn saturns_rings_end_where_ice_moons_break_up() {
+        let saturn = 95.16 / EARTH_MASSES_PER_SOLAR_MASS;
+        let grams = 0.93 * 4.0 / 3.0 * PI * (200.0 * CM_PER_KM).powi(3);
+        let moon = grams / SOLAR_MASS_IN_GRAMS;
+        let limit = fluid_roche_limit_au(&saturn, &moon, &200.0) * KM_PER_AU;
+        assert!((limit / 136_775.0 - 1.0).abs() < 0.07, "{limit} km");
     }
 }

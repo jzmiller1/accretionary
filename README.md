@@ -39,9 +39,10 @@ request at a time. Replaced so far:
 | Heat from inside giants | Li et al. 2018 for Jupiter; scaled by mass, which is a rule of thumb |
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
 | How far out a moon can be | Rosario-Franco et al. 2020 |
+| Where moons break up into rings | Roche 1849, for a moon held together by its own gravity alone |
 | Tilt | every direction equally likely: Kokubo and Ida 2007; Miguel and Brunini 2010. An extrapolation for giants |
 
-No source, rules of thumb: the hottest and coldest of the year, which planets end in a 3:2 resonance, tectonic activity, magnetic fields, rings, and how much gas and water a world has.
+No source, rules of thumb: the hottest and coldest of the year, which planets end in a 3:2 resonance, tectonic activity, magnetic fields, how wide and heavy rings are, and how much gas and water a world has.
 Not replaced yet: how planets form, which is still Dole's model of 1969. It gives gas to
 fewer planets of 5 to 17 Earth masses than those seen in transit seem to have, and makes none in the habitable zones of the smallest stars.
 
