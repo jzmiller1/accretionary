@@ -1,11 +1,11 @@
-use crate::{structs::Planetesimal, utils::random_id};
+use crate::{consts::KM_PER_AU, structs::Planetesimal, utils::random_id};
 
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Ring {
-    /// Distance from the planet in AU.
+    /// Distance of the middle of the ring from the center of the planet in AU: where the moon broke up.
     pub a: f64,
     /// In solar masses.
     pub mass: f64,
@@ -15,6 +15,12 @@ pub struct Ring {
 }
 
 impl Ring {
+    /// Nearest and farthest edge, in AU from the center of the planet.
+    pub fn edges(&self) -> (f64, f64) {
+        let half = self.width / 2.0 / KM_PER_AU;
+        (self.a - half, self.a + half)
+    }
+
     pub fn from_planet(roche_limit: f64, moon: &Planetesimal) -> Self {
         Ring {
             a: roche_limit,

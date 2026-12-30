@@ -39,9 +39,21 @@ mod tests {
     use std::fmt::{Debug, Write};
     use std::{env, fs};
 
-    /// FNV-1a of everything in the value, so that no change goes unnoticed.
+    /// FNV-1a of everything in the value, so that no change goes unnoticed. Fractions count to nine digits:
+    /// the last few differ between debug and release builds.
     fn digest(value: &impl Debug) -> u64 {
-        format!("{value:?}")
+        let text = format!("{value:?}");
+        text.split_inclusive(|c: char| !(c.is_ascii_alphanumeric() || ".-+".contains(c)))
+            .map(|part| {
+                let number = part.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+                match number.parse::<f64>() {
+                    Ok(x) if number.contains(['.', 'e']) => {
+                        format!("{x:.8e}{}", &part[number.len()..])
+                    }
+                    _ => part.to_string(),
+                }
+            })
+            .collect::<String>()
             .bytes()
             .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
                 (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
