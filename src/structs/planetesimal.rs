@@ -35,6 +35,7 @@ pub struct Planetesimal {
     pub earth_radii: f64,
     // density, g/cc
     pub density: f64,
+    /// Tides ended with the body turning 1.5, 2 or 2.5 times per orbit, as Mercury does 1.5 times.
     pub resonant_period: bool,
     // units of degrees
     pub axial_tilt: f64,
@@ -233,9 +234,11 @@ impl Planetesimal {
         );
         self.density = volume_density(&self.mass, &self.radius);
         self.orbital_period_days = period(&self.a, &self.mass, primary_mass);
-        self.day_hours = day_length(self, primary_mass, age);
+        // One number for both: the tilt of a body that tides are done with is not drawn.
+        let luck = rng.gen_range(0.0..1.0);
+        self.day_hours = day_length(self, primary_mass, age, luck);
         let locked = check_tidal_lock(self.day_hours, self.orbital_period_days);
-        self.axial_tilt = axial_tilt(locked || self.resonant_period, rng);
+        self.axial_tilt = axial_tilt(locked || self.resonant_period, luck);
         self.escape_velocity = escape_vel(&self.mass, &self.radius);
         self.surface_accel = acceleration(&self.mass, &self.radius);
         self.rms_velocity = rms_vel(
