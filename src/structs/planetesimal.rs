@@ -75,7 +75,8 @@ pub struct Planetesimal {
     // dwarf planet may have an astroid field or other objects on its orbit
     pub is_dwarf_planet: bool,
     pub hill_sphere: f64,
-    /// Volcanoes give off gas at more than a tenth of Earth's rate. Says nothing about moving plates.
+    /// Volcanoes are taken to be still at work, by a model of the heat inside: see `interior::volcanic_activity`. It is no
+    /// amount of gas, and says nothing about moving plates.
     pub volcanic_activity: bool,
     /// The body makes a magnetic field of its own.
     pub magnetosphere: bool,

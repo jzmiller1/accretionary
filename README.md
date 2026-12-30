@@ -40,7 +40,7 @@ request at a time. Replaced so far:
 | Heat from inside giants | Li et al. 2018 for Jupiter; scaled by mass, which is a rule of thumb |
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
 | How far out a moon can be | Rosario-Franco et al. 2020 |
-| Which rocky worlds have active volcanoes | Unterborn et al. 2022, or for as long as the star lasts where plates move: Kite et al. 2009. That plates move on every world with seas is this crate's choice |
+| Which rocky worlds have active volcanoes | Unterborn et al. 2022, for crusts of one piece from 1 Earth up; smaller ones are scaled by size. That plates move on every world with seas, and that volcanoes then never stop, is assumed |
 | Which bodies have a magnetic field | every giant, and rocky worlds with moving plates by Gaidos et al. 2010. Others lose it young, as Mars did |
 | Where moons break up into rings | Roche 1849, for a fluid moon. That it breaks up all at once, into a ring at that distance, is a simplification |
 | Tilt | every direction equally likely: Kokubo and Ida 2007; Miguel and Brunini 2010. An extrapolation for giants |
@@ -75,7 +75,7 @@ The same seed and settings give the same system. `Accrete::planet()` makes one p
 Earths. The settings are described on `Accrete`. A star that cannot exist, such as one with a negative age,
 is a panic; `PrimaryStar::try_observed` gives an error instead.
 
-Systems saved with serde before `ice_share` and `nitrogen_share` were added to `Planetesimal`, or `tectonic_activity` became `volcanic_activity`, cannot be loaded. Make them again from
+Systems saved with serde before `ice_share` and `nitrogen_share` were added to `Planetesimal`, or `tectonic_activity` became `volcanic_activity`, cannot be loaded. The last two do not mean the same, so do not copy one into the other: whether an old planet has volcanoes is not known. Make them again from
 their seed, which gives other planets.
 
 ```bash
