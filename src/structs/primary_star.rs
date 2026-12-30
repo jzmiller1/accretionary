@@ -1,5 +1,5 @@
 use crate::consts::*;
-use crate::structs::main_sequence;
+use crate::structs::{habitable_zone::habitable_zone, main_sequence};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +16,7 @@ pub struct PrimaryStar {
     pub main_seq_age: f64,
     /// Years since the star and its planets formed.
     pub age: f64,
+    /// Inner and outer edge in AU of the habitable zone for a planet of one Earth mass.
     pub ecosphere: (f64, f64),
 }
 
@@ -50,7 +51,7 @@ impl PrimaryStar {
         let spectral_class = spectral_class(&stellar_surface_temp);
         let bv_color_index = bv_color_index(stellar_surface_temp);
         let color = bv_to_rgb(bv_color_index);
-        let ecosphere = ecosphere(&stellar_luminosity, &spectral_class);
+        let ecosphere = habitable_zone(stellar_luminosity, stellar_surface_temp);
 
         Self {
             stellar_mass,
@@ -65,29 +66,6 @@ impl PrimaryStar {
             color,
         }
     }
-}
-
-/// Star min-max habitable zone
-/// [Normalized solar flux factor](http://www.solstation.com/habitable.html)
-/// [Red dwarfs habitable zone 1](https://en.wikipedia.org/wiki/Habitability_of_red_dwarf_systems)
-/// [Planetary_habitability](https://en.wikipedia.org/wiki/Planetary_habitability)
-pub fn ecosphere(luminosity: &f64, spectral_class: &SpectralClass) -> (f64, f64) {
-    let (outer_normalized_flux_factor, inner_normalized_flux_factor) = match spectral_class {
-        // Brown dwarfs, approximated. Colder bodies take the values of class T.
-        SpectralClass::Rogue | SpectralClass::Y | SpectralClass::T => (0.05, 0.2),
-        SpectralClass::L => (0.16, 0.7),
-        // Main seq sun-like classes
-        SpectralClass::M => (0.27, 1.05),
-        SpectralClass::K => (0.27, 1.05),
-        // Original values
-        // SpectralClass::G => (0.48, 1.51),
-        SpectralClass::G => (0.36, 1.41),
-        // Values for an F0 star of 7200 K, the hottest one Kasting, Whitmire and Reynolds (1993, Icarus 101, 108) modelled. Hotter stars take the same values.
-        SpectralClass::F | SpectralClass::A | SpectralClass::B | SpectralClass::O => (0.46, 1.9),
-    };
-    let min_ecosphere_radius = (luminosity / inner_normalized_flux_factor).sqrt();
-    let max_ecosphere_radius = (luminosity / outer_normalized_flux_factor).sqrt();
-    (min_ecosphere_radius, max_ecosphere_radius)
 }
 
 /// Main sequence star age
@@ -230,7 +208,7 @@ mod tests {
             outer = star.ecosphere.1;
             // In units of the distance where a planet gets Earth's sunlight.
             let relative = outer / star.stellar_luminosity.sqrt();
-            assert!((1.4..4.5).contains(&relative), "{:?}", star);
+            assert!((1.4..2.3).contains(&relative), "{:?}", star);
         }
     }
 
