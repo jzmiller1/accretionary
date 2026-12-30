@@ -77,6 +77,7 @@ pub struct Planetesimal {
     pub hill_sphere: f64,
     /// Volcanoes give off gas at more than a tenth of Earth's rate. Says nothing about moving plates.
     pub volcanic_activity: bool,
+    /// The body makes a magnetic field of its own.
     pub magnetosphere: bool,
     // if planet had collision with other objects
     pub has_collision: bool,
@@ -311,9 +312,7 @@ impl Planetesimal {
 
         self.volcanic_activity = interior::volcanic_activity(self, *age, rng);
 
-        // A magnetic field needs a moving, conducting inside. Air does not make one: Venus has none.
-        // That volcanoes show it is a rule of thumb.
-        self.magnetosphere = self.is_gas_giant || self.volcanic_activity;
+        self.magnetosphere = interior::has_magnetic_field(self, *age);
     }
 
     /// Makes the body of what is found on its orbit, in the light its star had when planets formed.

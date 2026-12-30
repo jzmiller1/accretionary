@@ -38,6 +38,40 @@ pub(crate) fn volcanic_activity(planet: &Planetesimal, age: f64, rng: &mut dyn R
     has_moving_plates(planet) || age < last * 1.0e9
 }
 
+/// Whether a body makes a magnetic field of its own at this age in years.
+///
+/// All four giants of the solar system do, and so does every giant here.
+///
+/// In a rocky body the core has to lose heat to be stirred. Gaidos et al. (2010), ApJ 718, 596, find that it does for
+/// long only where moving plates cool the rock above it. Up to 2.5 Earths an inner core then freezes
+/// in time to keep the field going. Heavier planets get none, and their field ends as the core cools. When is
+/// from their model, as drawn in figure 1 of Zuluaga et al. (2013), ApJ 770, 23: a straight line, which is within half a billion years of
+/// their points from 2.5 to 7.8 Earths. Beyond that it is a guess.
+///
+/// Under a crust of one piece the field is taken to end after half a billion years, as that of Mars did: Acuña
+/// et al. (1999), Science 284, 790. That bodies lighter than the Moon never have one is a rule of thumb.
+///
+/// Left out: small bodies that still have a field, as Mercury and Ganymede do for reasons of their own, fields from
+/// salty seas deep under ice, and how strong a field is.
+pub(crate) fn has_magnetic_field(planet: &Planetesimal, age: f64) -> bool {
+    const MOON: f64 = 0.0123;
+    const YOUTH: f64 = 5.0e8;
+    const HEAVIEST_WITH_INNER_CORE: f64 = 2.5;
+    let earths = planet.earth_masses;
+    if planet.is_gas_giant {
+        true
+    } else if earths < MOON {
+        false
+    } else if !has_moving_plates(planet) {
+        age < YOUTH
+    } else if earths <= HEAVIEST_WITH_INNER_CORE {
+        true
+    } else {
+        let end = 7.0e9 - 0.92e9 * (earths - HEAVIEST_WITH_INNER_CORE);
+        age < end.max(YOUTH)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,6 +119,40 @@ mod tests {
             assert!((active(&world, upper) - 0.025).abs() < 0.015);
             assert!(active(&world, 1.0e8) > 0.9);
         }
+    }
+
+    #[test]
+    fn earth_and_the_giants_have_a_field_and_venus_mars_and_the_moon_do_not() {
+        let field = |world: &Planetesimal, age| has_magnetic_field(world, age);
+        let now = 4.57e9;
+        assert!(field(&world(1.0, 0.71, 288.0), now));
+        assert!(!field(&world(0.815, 0.0, 737.0), now));
+        assert!(!field(&world(0.107, 0.0, 210.0), now));
+        assert!(!field(&world(0.0123, 0.0, 270.0), now));
+        let mut neptune = world(17.1, 0.0, 59.0);
+        neptune.is_gas_giant = true;
+        assert!(field(&neptune, now));
+        // Mars had one once. Small asteroids never did.
+        assert!(field(&world(0.107, 0.0, 210.0), 2.0e8));
+        assert!(!field(&world(1.0e-5, 0.0, 210.0), 2.0e8));
+    }
+
+    /// Points read from the figure, which had to be read by eye: masses in Earths and billions of years.
+    #[test]
+    fn fields_of_heavy_worlds_end_when_the_paper_says() {
+        for (earths, end) in [
+            (2.51, 7.0),
+            (3.0, 6.5),
+            (4.1, 5.15),
+            (5.2, 4.1),
+            (6.5, 3.0),
+            (7.8, 2.1),
+        ] {
+            let world = world(earths, 1.0, 288.0);
+            assert!(has_magnetic_field(&world, (end - 0.5) * 1.0e9), "{earths}");
+            assert!(!has_magnetic_field(&world, (end + 0.5) * 1.0e9), "{earths}");
+        }
+        assert!(has_magnetic_field(&world(2.5, 1.0, 288.0), 1.2e10));
     }
 
     #[test]

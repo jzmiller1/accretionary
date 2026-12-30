@@ -41,10 +41,11 @@ request at a time. Replaced so far:
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
 | How far out a moon can be | Rosario-Franco et al. 2020 |
 | Which rocky worlds have active volcanoes | Unterborn et al. 2022, or for as long as the star lasts where plates move: Kite et al. 2009. That plates move on every world with seas is this crate's choice |
+| Which bodies have a magnetic field | every giant, and rocky worlds with moving plates by Gaidos et al. 2010. Others lose it young, as Mars did |
 | Where moons break up into rings | Roche 1849, for a fluid moon. That it breaks up all at once, into a ring at that distance, is a simplification |
 | Tilt | every direction equally likely: Kokubo and Ida 2007; Miguel and Brunini 2010. An extrapolation for giants |
 
-No source, rules of thumb: the hottest and coldest of the year, which planets end in a 3:2 resonance, magnetic fields, how wide and heavy rings are, and how much gas and water a world has.
+No source, rules of thumb: the hottest and coldest of the year, which planets end in a 3:2 resonance, how wide and heavy rings are, and how much gas and water a world has.
 Not replaced yet: how planets form, which is still Dole's model of 1969. It gives gas to
 fewer planets of 5 to 17 Earth masses than those seen in transit seem to have, and makes none in the habitable zones of the smallest stars.
 
