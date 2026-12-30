@@ -299,14 +299,13 @@ impl Planetesimal {
             }
         }
 
-        get_day_night_temp_kelvin(self);
-
         self.hill_sphere = hill_sphere_au(&self.a, &self.e, &self.mass, primary_mass);
         self.earth_masses = get_earth_mass(self.mass);
         self.earth_radii = self.radius / EARTH_RADIUS_IN_KM;
         self.length_of_year = self.orbital_period_days / 365.25;
         self.escape_velocity_km_per_sec = self.escape_velocity / CM_PER_KM;
         self.is_tidally_locked = check_tidal_lock(self.day_hours, self.orbital_period_days);
+        seasons::set_temperatures(self, star, star_distance);
 
         // Rules of thumb of accrete, with no source. Volcanoes and moving plates on rocky bodies of
         // about Earth's mass, or that were formed by a large collision.
