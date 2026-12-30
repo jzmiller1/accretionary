@@ -5,6 +5,7 @@ use crate::structs::Planetesimal;
 use crate::structs::climate::{LIGHTEST_CARBON_CYCLE, normal};
 
 use rand::RngCore;
+
 /// Whether the crust is taken to be made of moving plates, as only Earth's is known to be.
 ///
 /// No theory says which planets have them. This crate's choice is every rocky body with a sea that is heavy enough
@@ -17,13 +18,23 @@ fn has_moving_plates(planet: &Planetesimal) -> bool {
         && planet.surface_temp_kelvin >= FREEZING_POINT_OF_WATER
 }
 
-/// Whether volcanoes still give off gas, at more than a tenth of Earth's rate, at this age in years.
+/// Whether volcanoes are taken to be still at work at this age in years. It is a yes or no from a model of the
+/// heat inside, and not an amount of gas.
 ///
-/// With moving plates they last as long as the star shines on hydrogen: Kite et al. (2009), ApJ 700, 1732. Under a crust of one piece, as on
-/// Venus and Mars, they stop when the rock's radioactive heat has run down: Unterborn et al. (2022), ApJL 930,
+/// **With moving plates: always. This is assumed, not calculated.** Kite et al. (2009), ApJ 700, 1732, find that rock under moving plates goes on
+/// melting for as long as a star like the Sun shines on hydrogen. They warn that melting is needed for gas to come
+/// out and is not enough.
+///
+/// **Under a crust of one piece**, as on Venus and Mars, it ends when the rock's radioactive heat has run down: Unterborn et al. (2022), ApJL 930,
 /// L6, have an average and an upper limit for the age of the oldest active planet of a mass, for 1 to 6 Earths.
-/// The spread is that of the radioactive metals from star to star, and of how stiff the rock is. This crate uses
-/// their formulas for all masses, and a normal distribution.
+/// Active there means a tenth of the carbon dioxide that Earth gives off, for each square meter of surface.
+/// The spread is that of the radioactive metals from star to star, as the Galaxy made them, and of how stiff the
+/// rock is. They are the ages of planets seen today, and are used here for a star of any age.
+///
+/// This crate's own choices: a normal distribution, their formulas beyond 6 Earths, and an end no earlier than a tenth of
+/// the average, since the distribution goes below zero. Below 1 Earth their formulas
+/// do too, so there the ages at 1 Earth are used, in proportion to the size of the body (the cube root of its mass). A small body
+/// has less rock to warm each square meter, and cools sooner.
 ///
 /// Left out: heat from tides, which keeps Io going, and the few volcanoes that outlast the rest.
 pub(crate) fn volcanic_activity(planet: &Planetesimal, age: f64, rng: &mut dyn RngCore) -> bool {
@@ -31,10 +42,12 @@ pub(crate) fn volcanic_activity(planet: &Planetesimal, age: f64, rng: &mut dyn R
     if planet.is_gas_giant {
         return false;
     }
-    let average = -7.1 + 8.9 * planet.earth_masses.powf(0.09);
-    let upper = -1.7 + 5.4 * planet.earth_masses.powf(0.21);
+    let fitted = planet.earth_masses.max(1.0);
+    let size = planet.earth_masses.min(1.0).cbrt();
+    let average = size * (-7.1 + 8.9 * fitted.powf(0.09));
+    let upper = size * (-1.7 + 5.4 * fitted.powf(0.21));
     // 95% of a normal distribution is within 1.96 standard deviations.
-    let last = average + draw * (upper - average) / 1.96;
+    let last = (average + draw * (upper - average) / 1.96).max(average / 10.0);
     has_moving_plates(planet) || age < last * 1.0e9
 }
 
@@ -83,8 +96,35 @@ mod tests {
             let world = world(earths, 0.0, 700.0);
             assert!((active(&world, average) - 0.5).abs() < 0.05);
             assert!((active(&world, upper) - 0.025).abs() < 0.015);
-            assert!(active(&world, 1.0e8) > 0.9);
+            assert_eq!(active(&world, 1.0e8), 1.0);
         }
+    }
+
+    /// The paper's formula for the average is below zero under 0.08 Earths.
+    #[test]
+    fn small_worlds_begin_active_and_stop_sooner() {
+        let mut before = 0.0;
+        for earths in [1.0e-6, 0.0123, 0.055, 0.107, 0.5, 0.999, 1.0] {
+            let world = world(earths, 0.0, 300.0);
+            assert_eq!(active(&world, 0.0), 1.0, "{earths}");
+            let half = 1.8e9 * f64::cbrt(earths);
+            assert!((active(&world, half) - 0.5).abs() < 0.05, "{earths}");
+            let still = active(&world, 1.5e9);
+            assert!(still >= before, "{earths}");
+            before = still;
+        }
+    }
+
+    /// A system saved before has no such value. It is refused, and not taken for one without volcanoes or given
+    /// the old field's, which meant something else.
+    #[test]
+    fn a_planet_saved_with_the_old_field_is_refused() {
+        let new = serde_json::to_string(&world(1.0, 0.7, 288.0)).unwrap();
+        assert!(serde_json::from_str::<Planetesimal>(&new).is_ok());
+        let old = new.replace("volcanic_activity", "tectonic_activity");
+        assert_ne!(old, new);
+        let error = serde_json::from_str::<Planetesimal>(&old).unwrap_err();
+        assert!(error.to_string().contains("volcanic_activity"), "{error}");
     }
 
     #[test]
