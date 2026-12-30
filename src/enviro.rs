@@ -182,9 +182,9 @@ pub fn get_earth_mass(mass: f64) -> f64 {
 ///
 /// `sqrt(luminosity)` is where a body gets the sunlight Earth gets, which is what `eff_temp` was scaled to.
 ///
-/// Bare rock at the inner edge of orbital zone 2 is about 137 K, cold enough for ice to last in a vacuum. Bodies from there outwards formed with ice (see `kothari_radius`) and keep it on the surface; nearer ones are bare rock. The zone is taken from the distance to the star because a moon's own `orbit_zone` is only a placeholder.
+/// Bare rock at the inner edge of orbital zone 2 is about 137 K, cold enough for ice to last in a vacuum. Bodies from there outwards that formed with ice keep it on the surface; the rest are bare rock.
 pub fn airless_surface_temp(planet: &mut Planetesimal, luminosity: &f64, star_distance: &f64) {
-    let icy = orbital_zone(luminosity, *star_distance) > 1;
+    let icy = planet.has_icy_surface();
     planet.hydrosphere = 0.0;
     planet.cloud_cover = 0.0;
     planet.ice_cover = if icy { 1.0 } else { 0.0 };
@@ -453,7 +453,7 @@ mod tests {
         ] {
             let mut planet = body(a, 0.0, grams, 2000.0, 3.0, 1.0);
             planet.is_moon = name != "Mercury";
-            planet.orbit_zone = 3;
+            planet.ice_share = if ice > 0.0 { 0.5 } else { 0.0 };
             if planet.is_moon {
                 planet.a = 0.005;
             }
@@ -477,7 +477,10 @@ mod tests {
         for relative in [0.3, 1.0, 3.9, 4.1, 30.0] {
             let temps = [1.0e-3_f64, 0.05, 1.0, 40.0, 1.0e4].map(|luminosity| {
                 let mut planet = body(1.0, 0.0, 7.342e25, 1737.0, 3.3, 1.0);
-                airless_surface_temp(&mut planet, &luminosity, &(relative * luminosity.sqrt()));
+                let distance = relative * luminosity.sqrt();
+                planet.ice_share = 0.5;
+                planet.orbit_zone = orbital_zone(&luminosity, distance);
+                airless_surface_temp(&mut planet, &luminosity, &distance);
                 planet.surface_temp_kelvin
             });
             for temp in temps {

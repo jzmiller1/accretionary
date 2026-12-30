@@ -1,6 +1,7 @@
 //! How large a body of a given mass is.
 
 use crate::consts::*;
+use crate::structs::main_sequence;
 use crate::utils::interpolate;
 
 /// Radius in Earths of solid bodies, by mass in Earths: rock and iron as in the Earth (67% and 33%),
@@ -21,19 +22,42 @@ const SOLID: [(f64, f64, f64); 10] = [
     (316.228, 3.29, 4.67),
 ];
 
-/// Radius in Earths of a body without a thick envelope of gas, of this mass in Earths.
-///
-/// `icy` bodies are half ice, which is a rule of thumb: Ganymede, Callisto and Titan are about that,
-/// Pluto and Triton have less. Below 0.01 Earths pressure no longer matters, so density is constant.
-pub fn solid_radius(earth_masses: f64, icy: bool) -> f64 {
-    let (lightest, rock, ice) = SOLID[0];
-    if earth_masses < lightest {
-        return if icy { ice } else { rock } * (earth_masses / lightest).cbrt();
+/// Share of ice, by mass, in bodies that formed beyond the snow line. A rule of thumb: Ganymede,
+/// Callisto and Titan are about that, Pluto and Triton have less.
+pub const ICE_BEYOND_SNOW_LINE: f64 = 0.5;
+
+/// Share of ice, by mass, of a body that forms in this one of Dole's zones. The snow line is the
+/// inner edge of the second.
+pub fn ice_at_formation(orbit_zone: i32) -> f64 {
+    if orbit_zone > 1 {
+        ICE_BEYOND_SNOW_LINE
+    } else {
+        0.0
     }
-    let radii = SOLID
-        .iter()
-        .map(|&(mass, rock, ice)| (mass, if icy { ice } else { rock }.ln()));
-    interpolate(radii, earth_masses).exp()
+}
+
+/// Radius in Earths of a body without a thick envelope of gas, of this mass in Earths. Below 0.01
+/// Earths pressure no longer matters, so density is constant.
+///
+/// `ice` is its share of ice by mass, up to a half. The table has no ice and half ice; between them
+/// the volumes are added up by share, which is this crate's choice.
+pub fn solid_radius(earth_masses: f64, ice: f64) -> f64 {
+    let (lightest, rock, half_ice) = SOLID[0];
+    let (rock, half_ice) = if earth_masses < lightest {
+        let scale = (earth_masses / lightest).cbrt();
+        (rock * scale, half_ice * scale)
+    } else {
+        let read = |radii: fn(&(f64, f64, f64)) -> f64| {
+            interpolate(
+                SOLID.iter().map(|row| (row.0, radii(row).ln())),
+                earth_masses,
+            )
+            .exp()
+        };
+        (read(|row| row.1), read(|row| row.2))
+    };
+    let share = (ice / ICE_BEYOND_SNOW_LINE).clamp(0.0, 1.0);
+    (rock.powi(3) + share * (half_ice.powi(3) - rock.powi(3))).cbrt()
 }
 
 const NAN: f64 = f64::NAN;
@@ -90,6 +114,9 @@ const GIANTS: [(f64, [[f64; 10]; 4]); 5] = [
 /// Jupiter's equatorial radius in Earth's.
 const JUPITER_RADIUS: f64 = 11.209;
 
+/// One AU in radii of the Earth.
+const EARTHS_PER_AU: f64 = KM_PER_AU / EARTH_RADIUS_IN_KM;
+
 /// Jupiter's mass in Earths.
 const JUPITER_MASS: f64 = 317.8;
 
@@ -100,11 +127,15 @@ const HEAVIEST_NEPTUNE: f64 = 17.0;
 ///
 /// Thorngren et al. (2016), ApJ 831, 64, fitted to 47 planets of more than 20 Earths. Real planets
 /// scatter about it by a factor of 1.8, which is not modelled.
+///
+/// The paper's figure is for the whole planet, but `GIANTS` has all heavy elements in a core. Taking
+/// one for the other is this crate's choice. At Jupiter's mass and 9.5 AU a core of 10 Earths gives a
+/// radius 10% larger than the 58 this puts there.
 fn heavy_elements(earth_masses: f64) -> f64 {
     57.9 * (earth_masses / JUPITER_MASS).powf(0.61)
 }
 
-/// Radius in Earths of a giant of at least 46 Earth masses.
+/// Radius in Earths of a giant of 46 to 3,594 Earth masses. Heavier ones get the size of the heaviest.
 fn giant_radius(earth_masses: f64, sunlight_distance: f64) -> f64 {
     let core = heavy_elements(earth_masses).clamp(CORES[0], CORES[3]);
     let at = |rows: &[[f64; 10]; 4]| {
@@ -114,10 +145,8 @@ fn giant_radius(earth_masses: f64, sunlight_distance: f64) -> f64 {
                 .zip(*row)
                 .filter(|(_, r)| !r.is_nan());
             // A core too heavy for this planet has no models near its mass.
-            (known.clone().next()?.0 <= earth_masses).then(|| {
-                // Beyond the heaviest model the radius hardly changes.
-                (c, interpolate(known, earth_masses.min(GIANT_MASSES[9])))
-            })
+            (known.clone().next()?.0 <= earth_masses)
+                .then(|| (c, interpolate(known, earth_masses.min(GIANT_MASSES[9]))))
         });
         interpolate(by_core, core)
     };
@@ -133,17 +162,35 @@ fn giant_radius(earth_masses: f64, sunlight_distance: f64) -> f64 {
 /// Up to 17 Earths it follows the planets observed by Müller et al. (2024), A&A 686, A296, equation 5,
 /// but is never smaller than the body would be without gas. Between 17 and 46 Earths the two are
 /// joined by a straight line in logarithms, which is this crate's choice.
-pub fn gas_radius(earth_masses: f64, sunlight_distance: f64, icy: bool) -> f64 {
+///
+/// A body heavy enough to burn hydrogen is a star, and gets the size of one. So do some that form around
+/// stars much heavier than the Sun. Brown dwarfs, between that and the heaviest giant modelled, are
+/// joined to both by a straight line too.
+pub fn gas_radius(earth_masses: f64, sunlight_distance: f64, ice: f64) -> f64 {
     let neptune = |m: f64| {
         let observed = if m < 4.37 {
             1.02 * m.powf(0.27)
         } else {
             0.56 * m.powf(0.67)
         };
-        observed.max(solid_radius(m, icy))
+        observed.max(solid_radius(m, ice))
     };
+    let star = |m: f64| main_sequence::radius_au(m / EARTH_MASSES_PER_SOLAR_MASS) * EARTHS_PER_AU;
+    let lightest_star = main_sequence::LIGHTEST_STAR * EARTH_MASSES_PER_SOLAR_MASS;
+    let heaviest_giant = GIANT_MASSES[9];
     if earth_masses <= HEAVIEST_NEPTUNE {
         neptune(earth_masses)
+    } else if earth_masses >= lightest_star {
+        star(earth_masses)
+    } else if earth_masses > heaviest_giant {
+        let ends = [
+            (
+                heaviest_giant,
+                giant_radius(heaviest_giant, sunlight_distance).ln(),
+            ),
+            (lightest_star, star(lightest_star).ln()),
+        ];
+        interpolate(ends.into_iter(), earth_masses).exp()
     } else if earth_masses >= GIANT_MASSES[0] {
         giant_radius(earth_masses, sunlight_distance)
     } else {
@@ -158,20 +205,14 @@ pub fn gas_radius(earth_masses: f64, sunlight_distance: f64, icy: bool) -> f64 {
     }
 }
 
-/// Bodies that formed beyond the snow line, in Dole's second and third zones, hold ice.
-fn holds_ice(orbit_zone: i32) -> bool {
-    orbit_zone > 1
-}
-
-/// Radius in km of a body of this mass in solar masses, `distance` AU from a star of this luminosity
-/// in solar units.
-pub fn radius_km(mass: f64, giant: bool, orbit_zone: i32, distance: f64, luminosity: f64) -> f64 {
+/// Radius in km of a body of this mass in solar masses and this share of ice, `distance` AU from a
+/// star of this luminosity in solar units.
+pub fn radius_km(mass: f64, giant: bool, ice: f64, distance: f64, luminosity: f64) -> f64 {
     let earth_masses = mass * EARTH_MASSES_PER_SOLAR_MASS;
-    let icy = holds_ice(orbit_zone);
     let radius = if giant {
-        gas_radius(earth_masses, distance / luminosity.sqrt(), icy)
+        gas_radius(earth_masses, distance / luminosity.sqrt(), ice)
     } else {
-        solid_radius(earth_masses, icy)
+        solid_radius(earth_masses, ice)
     };
     radius * EARTH_RADIUS_IN_KM
 }
@@ -192,7 +233,7 @@ mod tests {
             ("Callisto", 0.0180, 0.378, true),
             ("Titan", 0.0225, 0.404, true),
         ] {
-            let ours = solid_radius(mass, icy);
+            let ours = solid_radius(mass, if icy { 0.5 } else { 0.0 });
             assert!((ours / radius - 1.0).abs() < 0.08, "{name}: {ours}");
         }
     }
@@ -210,19 +251,19 @@ mod tests {
             (8.0, 1.75, 2.21),
             (16.0, 2.06, 2.61),
         ] {
-            let ratio = solid_radius(mass, false) / rock;
+            let ratio = solid_radius(mass, 0.0) / rock;
             assert!((ratio - 1.0).abs() < 0.04, "{mass} rock: {ratio}");
-            let ratio = solid_radius(mass, true) / half_water;
+            let ratio = solid_radius(mass, 0.5) / half_water;
             assert!((ratio - 1.0).abs() < 0.11, "{mass} ice: {ratio}");
         }
     }
 
     #[test]
     fn heavier_solid_bodies_are_larger() {
-        for icy in [false, true] {
+        for ice in [0.0, 0.2, 0.5] {
             let (mut mass, mut last) = (1e-12, 0.0);
             while mass < 3000.0 {
-                let now = solid_radius(mass, icy);
+                let now = solid_radius(mass, ice);
                 assert!(now > last && now.is_finite(), "{mass}: {now} after {last}");
                 last = now;
                 mass *= 1.03;
@@ -239,7 +280,7 @@ mod tests {
             ("Saturn", 95.2, 9.58, 9.14),
             ("Neptune", 17.15, 30.07, 3.86),
         ] {
-            let ours = gas_radius(mass, distance, true);
+            let ours = gas_radius(mass, distance, 0.5);
             assert!((ours / radius - 1.0).abs() < 0.07, "{name}: {ours}");
         }
     }
@@ -248,16 +289,16 @@ mod tests {
     fn sizes_of_giants_have_no_jumps() {
         for distance in [0.001, 0.02, 0.07, 0.5, 5.0, 40.0] {
             let mut mass = 0.5;
-            let mut last = gas_radius(mass, distance, true);
-            while mass < 9000.0 {
+            let mut last = gas_radius(mass, distance, 0.5);
+            while mass < 300_000.0 {
                 mass *= 1.005;
-                let now = gas_radius(mass, distance, true);
+                let now = gas_radius(mass, distance, 0.5);
                 assert!(
                     (now / last - 1.0).abs() < 0.03,
                     "{distance} AU, {mass}: {last} to {now}"
                 );
                 assert!(
-                    now >= solid_radius(mass, true),
+                    now >= solid_radius(mass, 0.5),
                     "{distance} AU, {mass}: {now}"
                 );
                 last = now;
@@ -267,6 +308,24 @@ mod tests {
 
     #[test]
     fn heat_swells_giants() {
-        assert!(gas_radius(318.0, 0.02, false) > 1.1 * gas_radius(318.0, 9.5, false));
+        assert!(gas_radius(318.0, 0.02, 0.0) > 1.1 * gas_radius(318.0, 9.5, 0.0));
+    }
+
+    #[test]
+    fn a_body_as_heavy_as_a_star_is_as_large_as_one() {
+        // The heaviest giant modelled is about Jupiter's size.
+        assert!((11.0..11.6).contains(&gas_radius(3594.0, 1.0, 0.0)));
+        assert!((11.0..11.6).contains(&gas_radius(3600.0, 1.0, 0.0)));
+        // 0.275 solar masses, from the stored system of 60. It was 12 Earths across.
+        let radii = gas_radius(91_531.0, 1.0, 0.5) * EARTH_RADIUS_IN_KM / KM_PER_AU / SOLAR_RADIUS;
+        assert!((0.29..0.32).contains(&radii), "{radii} solar radii");
+    }
+
+    #[test]
+    fn ice_makes_a_body_larger_by_its_share() {
+        let of = |ice| solid_radius(1.0, ice);
+        assert_eq!((of(0.0), of(0.5)), (1.0, 1.36));
+        // Halfway in volume.
+        assert!((of(0.25).powi(3) - (1.0 + 1.36_f64.powi(3)) / 2.0).abs() < 1e-9);
     }
 }

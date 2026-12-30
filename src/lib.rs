@@ -193,8 +193,34 @@ mod tests {
                     (before.a, before.e, before.mass, before.is_gas_giant),
                     (after.a, after.e, after.mass, after.is_gas_giant)
                 );
+                assert_eq!(before.ice_share, after.ice_share);
+                if !before.is_gas_giant {
+                    assert_eq!(before.radius, after.radius);
+                }
                 assert!(after.surface_temp_kelvin > before.surface_temp_kelvin);
             }
         }
+    }
+
+    #[test]
+    fn a_brighter_star_does_not_turn_ice_into_rock() {
+        let planet = |light| {
+            let mut accrete = Accrete::new(0);
+            accrete.stellar_mass = 1.0;
+            accrete.stellar_luminosity = Some(light);
+            accrete.planet_mass = 1.0 / crate::consts::EARTH_MASSES_PER_SOLAR_MASS;
+            accrete.planet_a = 5.0;
+            accrete.planet_e = 0.0;
+            accrete.post_accretion_intensity = 0;
+            accrete.planet()
+        };
+        let (now, later) = (planet(1.0), planet(1000.0));
+        assert!((now.earth_radii - 1.36).abs() < 1e-9);
+        assert_eq!(now.earth_radii, later.earth_radii);
+        // The surface is another matter.
+        assert_eq!(
+            (now.has_icy_surface(), later.has_icy_surface()),
+            (true, false)
+        );
     }
 }
