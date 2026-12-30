@@ -116,10 +116,11 @@ impl System {
                     p.is_dwarf_planet = true;
                 }
                 p.orbit_zone = orbital_zone(stellar_luminosity, p.distance_to_primary_star);
+                p.ice_share = size::ice_at_formation(p.orbit_zone);
                 p.radius = size::radius_km(
                     p.mass,
                     p.is_gas_giant,
-                    p.orbit_zone,
+                    p.ice_share,
                     p.a,
                     *stellar_luminosity,
                 );
@@ -170,14 +171,16 @@ impl System {
             let Planetesimal { a, e, mass, .. } = p;
             let r_inner = inner_effect_limit(a, e, mass);
             let r_outer = outer_effect_limit(a, e, mass);
-            let mut outer_body = Planetesimal::random_outer_body(&r_inner, &r_outer, rng);
+            let formation_luminosity = &primary_star.formation_luminosity();
+            let mut outer_body =
+                Planetesimal::random_outer_body(&r_inner, &r_outer, formation_luminosity, rng);
 
             outer_body.event("outer_body_injected", events_log.as_deref_mut());
 
             planetesimals_intersect(
                 &mut outer_body,
                 p,
-                &primary_star.formation_luminosity(),
+                formation_luminosity,
                 &primary_star.stellar_mass,
                 rng,
                 events_log.as_deref_mut(),
@@ -330,7 +333,7 @@ fn check_orbits_intersect(
     diff.abs() < dist1.abs() || diff.abs() < dist2.abs()
 }
 
-/// Two planetesimals collide and form one planet
+/// Two planetesimals collide and form one planet, of what both were made of.
 fn coalesce_two_planets(
     a: &Planetesimal,
     b: &Planetesimal,
@@ -351,10 +354,11 @@ fn coalesce_two_planets(
     coalesced.e = new_eccn;
     coalesced.b = semi_minor_axis(new_axis, new_eccn);
     coalesced.is_gas_giant = a.is_gas_giant || b.is_gas_giant;
+    coalesced.ice_share = (a.mass * a.ice_share + b.mass * b.ice_share) / new_mass;
     coalesced.radius = size::radius_km(
         coalesced.mass,
         coalesced.is_gas_giant,
-        coalesced.orbit_zone,
+        coalesced.ice_share,
         // Only giants need it, and no moon is one.
         coalesced.a,
         *stellar_luminosity,
@@ -471,7 +475,7 @@ fn innermost_planet(stellar_mass_ratio: &f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::consts::KM_PER_AU;
+    use crate::consts::{EARTH_MASSES_PER_SOLAR_MASS, KM_PER_AU};
     use rand_chacha::ChaCha8Rng;
 
     fn body(a: f64, mass: f64, radius: f64) -> Planetesimal {
@@ -501,6 +505,29 @@ mod tests {
         // The limit is about 9500 km. With the larger body's radius it would be about 35,000 km.
         assert_eq!(collide(15_000.0), [true, true]);
         assert_eq!(collide(30_000.0), [false, false]);
+    }
+
+    /// Two halves of an Earth on either side of the snow line, one of rock and one with ice.
+    #[test]
+    fn the_order_of_two_merging_bodies_changes_nothing() {
+        let earths = |n: f64| n / EARTH_MASSES_PER_SOLAR_MASS;
+        let (mut rock, mut ice) = (
+            body(3.999_999, earths(0.5), 5000.0),
+            body(4.000_001, earths(0.5), 5000.0),
+        );
+        (rock.e, ice.e) = (0.05, 0.05);
+        (rock.ice_share, ice.ice_share) = (0.0, 0.5);
+        let next_encounter = [(&rock, &ice), (&ice, &rock)].map(|(first, second)| {
+            let mut merged = coalesce_two_planets(first, second, &1.0, None);
+            assert_eq!(merged.ice_share, 0.25);
+            let radius = merged.radius;
+            let mut neighbor = body(merged.a + 24_000.0 / KM_PER_AU, earths(2.0), 7900.0);
+            neighbor.e = merged.e;
+            let mut rng = ChaCha8Rng::seed_from_u64(1);
+            planetesimals_intersect(&mut merged, &mut neighbor, &1.0, &1.0, &mut rng, None);
+            (radius, neighbor.mass, neighbor.moons.len())
+        });
+        assert_eq!(next_encounter[0], next_encounter[1]);
     }
 
     #[test]

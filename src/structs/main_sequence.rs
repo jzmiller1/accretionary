@@ -47,7 +47,7 @@ const DWARFS: [(f64, f64, f64); 32] = [
 ];
 
 /// The lightest star that burns hydrogen, about where the table ends. Lighter bodies only cool.
-const LIGHTEST_STAR: f64 = 0.075;
+pub(crate) const LIGHTEST_STAR: f64 = 0.075;
 
 /// Brown dwarfs up to this mass, in solar masses, follow the cooling law. Between it and
 /// `LIGHTEST_STAR` the two are joined by a straight line in logarithms, which is this crate's choice.

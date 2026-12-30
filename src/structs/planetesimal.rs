@@ -22,7 +22,11 @@ pub struct Planetesimal {
     pub mass: f64,
     pub earth_masses: f64,
     pub is_gas_giant: bool,
+    /// Dole's zone of the orbit, in the light the star has now.
     pub orbit_zone: i32,
+    /// Share of ice, by mass, in what the body formed from. A star that brightens later does not change
+    /// it: no ice is taken away, not even from bodies now too warm to keep it on the surface.
+    pub ice_share: f64,
     // equatorial radius, km
     pub radius: f64,
     pub earth_radii: f64,
@@ -94,6 +98,7 @@ impl Planetesimal {
             mass: PROTOPLANET_MASS,
             earth_masses: 0.0,
             orbit_zone: 0,
+            ice_share: 0.0,
             radius: 0.0,
             earth_radii: 0.0,
             density: 0.0,
@@ -150,6 +155,7 @@ impl Planetesimal {
             mass: 0.0,
             earth_masses: 0.0,
             orbit_zone: 0,
+            ice_share: 0.0,
             radius: 0.0,
             earth_radii: 0.0,
             density: 0.0,
@@ -212,13 +218,11 @@ impl Planetesimal {
         } else {
             self.a
         };
-        if !self.is_moon {
-            self.orbit_zone = orbital_zone(stellar_luminosity, self.a);
-        }
+        self.orbit_zone = orbital_zone(stellar_luminosity, star_distance);
         self.radius = size::radius_km(
             self.mass,
             self.is_gas_giant,
-            self.orbit_zone,
+            self.ice_share,
             star_distance,
             *stellar_luminosity,
         );
@@ -266,7 +270,7 @@ impl Planetesimal {
                 distance: star_distance,
                 luminosity: *stellar_luminosity,
                 star_temp: *stellar_surface_temp,
-                icy: orbital_zone(stellar_luminosity, star_distance) > 1,
+                icy: self.has_icy_surface(),
             }
             .climate(rng);
             if has_air && climate.pressure_bar >= THINNEST_AIR {
@@ -307,17 +311,26 @@ impl Planetesimal {
         self.magnetosphere = self.is_gas_giant || self.tectonic_activity;
     }
 
+    /// Whether ice lasts on the surface: the body formed with some, and is where it does not melt.
+    pub fn has_icy_surface(&self) -> bool {
+        self.ice_share > 0.0 && self.orbit_zone > 1
+    }
+
+    /// A small body on an orbit between these bounds, made of what is found there.
     pub fn random_outer_body(
         planetesimal_inner_bound: &f64,
         planetesimal_outer_bound: &f64,
+        formation_luminosity: &f64,
         rng: &mut dyn RngCore,
     ) -> Self {
         let mut random_body =
             Planetesimal::new(planetesimal_inner_bound, planetesimal_outer_bound, rng);
         random_body.mass = rng.gen_range(PLANETESIMAL_MASS..PROTOPLANET_MASS * 1.0e5);
-        random_body.orbit_zone = 3;
+        random_body.orbit_zone = orbital_zone(formation_luminosity, random_body.a);
+        random_body.ice_share = size::ice_at_formation(random_body.orbit_zone);
         // Too small to hold gas, so neither distance nor light matters.
-        random_body.radius = size::radius_km(random_body.mass, false, 3, 1.0, 1.0);
+        random_body.radius =
+            size::radius_km(random_body.mass, false, random_body.ice_share, 1.0, 1.0);
 
         random_body
     }
@@ -356,6 +369,7 @@ impl Planetesimal {
             mass,
             earth_masses: 0.0,
             orbit_zone: 0,
+            ice_share: size::ice_at_formation(orbital_zone(formation_luminosity, a)),
             radius: 0.0,
             earth_radii: 0.0,
             density: 0.0,
@@ -401,7 +415,8 @@ impl Planetesimal {
             let Planetesimal { a, e, mass, .. } = random_planet;
             let r_inner = inner_effect_limit(&a, &e, &mass);
             let r_outer = outer_effect_limit(&a, &e, &mass);
-            let mut outer_body = Planetesimal::random_outer_body(&r_inner, &r_outer, rng);
+            let mut outer_body =
+                Planetesimal::random_outer_body(&r_inner, &r_outer, formation_luminosity, rng);
             planetesimals_intersect(
                 &mut outer_body,
                 &mut random_planet,
