@@ -1,7 +1,14 @@
 //! Which rocky bodies keep an atmosphere.
 //!
 //! Berta-Thompson et al., "The 3D Cosmic Shoreline for Nurturing Planetary Atmospheres",
-//! arXiv 2507.02136v2, equations 1 and 2 and their fit to temperate and warm worlds. It is a preprint.
+//! <https://doi.org/10.3847/1538-4357/ae77fd>, read as arXiv 2507.02136v2: equations 2 and 4, with their main
+//! fit. By temperature that leaves out only worlds hot enough to have seas of magma. The Solar System is in it, moons and
+//! dwarf planets too, so that this gets those right shows only that it was copied right. Without the cold
+//! worlds the paper finds much the same slopes, 6.3 and 1.27.
+//!
+//! This is the chance of holding on to gas at all. Whether a world then has air to speak of is up to
+//! `climate`: gas may freeze out, or be thinner than `THINNEST_AIR`.
+//!
 //! It builds on Zahnle and Catling (2017), ApJ 843, 122.
 
 /// Starlight, in units of what Earth gets, at which half of planets with Earth's escape velocity keep

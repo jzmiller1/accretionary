@@ -17,7 +17,8 @@ const RUNAWAY_GREENHOUSE: [(f64, Limit); 3] = [
     (5.0, [1.188, 1.433e-4, 1.707e-8, -8.968e-12, -2.084e-15]),
 ];
 
-/// Below this no amount of carbon dioxide keeps water liquid. The mass of the planet hardly matters.
+/// Below this no amount of carbon dioxide keeps water liquid, in the paper's atmospheres. The mass of the
+/// planet hardly matters.
 const MAXIMUM_GREENHOUSE: Limit = [0.356, 6.171e-5, 1.698e-9, -3.198e-12, -5.575e-16];
 
 fn flux(limit: &Limit, star_temp: f64) -> f64 {
@@ -28,6 +29,9 @@ fn flux(limit: &Limit, star_temp: f64) -> f64 {
 /// The starlight, in units of what Earth gets, above which a planet's oceans boil away. The star's
 /// surface temperature is in K. Between the three masses modelled the limit is interpolated in the
 /// logarithm of the mass; lighter and heavier planets take the nearest one.
+///
+/// The fit is for stars of 2,600 to 7,200 K. Cooler and hotter ones get the value at the nearest end,
+/// which is an extrapolation.
 pub fn runaway_greenhouse_flux(star_temp: f64, earth_masses: f64) -> f64 {
     let [low, mid, high] = &RUNAWAY_GREENHOUSE;
     let (from, to) = if earth_masses < mid.0 {
@@ -40,13 +44,15 @@ pub fn runaway_greenhouse_flux(star_temp: f64, earth_masses: f64) -> f64 {
     from + share * (to - from)
 }
 
-/// The starlight, in units of what Earth gets, below which water freezes whatever the greenhouse.
+/// The starlight, in units of what Earth gets, below which water freezes even with
+/// the best greenhouse carbon dioxide can give. Other gases, such as hydrogen, could do more and are not
+/// covered. The same range of stars holds as for `runaway_greenhouse_flux`.
 pub fn maximum_greenhouse_flux(star_temp: f64) -> f64 {
     flux(&MAXIMUM_GREENHOUSE, star_temp)
 }
 
 /// Inner and outer edge in AU of the habitable zone for a planet of one Earth mass, around a star of
-/// this luminosity in solar units and surface temperature in K.
+/// this luminosity in solar units and surface temperature in K. An extrapolation outside 2,600 to 7,200 K.
 pub fn habitable_zone(luminosity: f64, star_temp: f64) -> (f64, f64) {
     (
         (luminosity / runaway_greenhouse_flux(star_temp, 1.0)).sqrt(),
@@ -63,6 +69,20 @@ mod tests {
         let (inner, outer) = habitable_zone(1.0, 5780.0);
         assert!((inner - 0.95).abs() < 0.005, "{inner}");
         assert!((outer - 1.676).abs() < 0.005, "{outer}");
+    }
+
+    /// Worked out from table 1 apart from this code, term by term.
+    #[test]
+    fn every_term_of_the_fits_counts() {
+        for (star, mass, inner, outer) in [
+            (3000.0, 0.1, 0.819466, 0.232979),
+            (3000.0, 1.0, 0.921975, 0.232979),
+            (3000.0, 5.0, 0.989753, 0.232979),
+            (7000.0, 1.0, 1.273657, 0.426771),
+        ] {
+            assert!((runaway_greenhouse_flux(star, mass) - inner).abs() < 1e-6);
+            assert!((maximum_greenhouse_flux(star) - outer).abs() < 1e-6);
+        }
     }
 
     #[test]

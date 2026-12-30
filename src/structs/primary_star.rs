@@ -20,8 +20,27 @@ pub struct PrimaryStar {
     pub ecosphere: (f64, f64),
 }
 
+/// Why no star can be made: what was wrong, and the value given for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InvalidStar {
+    pub what: &'static str,
+    pub value: f64,
+}
+
+impl std::fmt::Display for InvalidStar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "not a possible {} of a star: {}", self.what, self.value)
+    }
+}
+
+impl std::error::Error for InvalidStar {}
+
 impl PrimaryStar {
     /// A main-sequence star, or a brown dwarf, of this mass in solar masses.
+    ///
+    /// # Panics
+    ///
+    /// If the mass is not a positive number.
     pub fn new(stellar_mass: f64) -> Self {
         Self::observed(stellar_mass, None, None, None)
     }
@@ -30,13 +49,44 @@ impl PrimaryStar {
     /// is not known is that of a main-sequence star of the same mass. Give at least the light and
     /// temperature for giants and other evolved stars.
     ///
-    /// An unknown age is the star's hydrogen-burning life, but at most `MAX_SYSTEM_AGE`.
+    /// An unknown age is the star's hydrogen-burning life, but at most `MAX_SYSTEM_AGE`. Below 0.075
+    /// solar masses the light depends on the age, and that of the youngest is not modelled: bodies of
+    /// less than 100 million years get the light of that age, which is too little.
+    ///
+    /// # Panics
+    ///
+    /// If a value is not possible. `try_observed` gives an error instead.
     pub fn observed(
         stellar_mass: f64,
         luminosity: Option<f64>,
         surface_temp: Option<f64>,
         age: Option<f64>,
     ) -> Self {
+        match Self::try_observed(stellar_mass, luminosity, surface_temp, age) {
+            Ok(star) => star,
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    /// `observed`, with an error for values that are not possible: a mass, luminosity or temperature
+    /// that is not a positive number, or an age that is negative or not a number.
+    pub fn try_observed(
+        stellar_mass: f64,
+        luminosity: Option<f64>,
+        surface_temp: Option<f64>,
+        age: Option<f64>,
+    ) -> Result<Self, InvalidStar> {
+        let positive = |what, value: Option<f64>| match value {
+            Some(value) if !(value.is_finite() && value > 0.0) => Err(InvalidStar { what, value }),
+            _ => Ok(()),
+        };
+        positive("mass", Some(stellar_mass))?;
+        positive("luminosity", luminosity)?;
+        positive("surface temperature", surface_temp)?;
+        if let Some(value) = age.filter(|age| !(age.is_finite() && *age >= 0.0)) {
+            return Err(InvalidStar { what: "age", value });
+        }
+
         let typical = main_sequence::luminosity(stellar_mass, age.unwrap_or(MAX_SYSTEM_AGE));
         let stellar_luminosity = luminosity.unwrap_or(typical);
         let main_seq_age = main_sequence_age(stellar_mass, typical);
@@ -53,7 +103,7 @@ impl PrimaryStar {
         let color = bv_to_rgb(bv_color_index);
         let ecosphere = habitable_zone(stellar_luminosity, stellar_surface_temp);
 
-        Self {
+        Ok(Self {
             stellar_mass,
             stellar_luminosity,
             main_seq_age,
@@ -64,13 +114,17 @@ impl PrimaryStar {
             spectral_class,
             bv_color_index,
             color,
-        }
+        })
     }
 
     /// The light the planets grew in: that of a main-sequence star of this mass, however bright the
-    /// star has become since. It decides which planets could hold on to gas.
+    /// star has become since. It decides which planets could hold on to gas, and which formed with ice.
+    ///
+    /// Neither is quite right for the few million years in which planets form. Young stars differ from
+    /// their main-sequence light, and brown dwarfs are brighter than at 100 million years, the youngest
+    /// modelled, which is used for them.
     pub fn formation_luminosity(&self) -> f64 {
-        main_sequence::luminosity(self.stellar_mass, MAX_SYSTEM_AGE)
+        main_sequence::luminosity(self.stellar_mass, main_sequence::YOUNGEST_COOLING)
     }
 }
 
@@ -185,6 +239,66 @@ mod tests {
         assert!((16.3..16.6).contains(&radii), "{radii}");
         // Its hydrogen-burning life is that of the star it was.
         assert_eq!(giant.main_seq_age, PrimaryStar::new(1.0).main_seq_age);
+    }
+
+    #[test]
+    fn values_no_star_has_are_errors() {
+        let nan = f64::NAN;
+        for (mass, light, temp, age, what) in [
+            (0.0, None, None, None, "mass"),
+            (nan, None, None, None, "mass"),
+            (1.0, Some(-1.0), None, None, "luminosity"),
+            (1.0, Some(f64::INFINITY), None, None, "luminosity"),
+            (1.0, None, Some(0.0), None, "surface temperature"),
+            (0.05, None, None, Some(-1.0e6), "age"),
+            (0.05, None, None, Some(nan), "age"),
+        ] {
+            let error = PrimaryStar::try_observed(mass, light, temp, age).unwrap_err();
+            assert_eq!(error.what, what);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "not a possible age of a star: -1")]
+    fn settings_no_star_has_say_so() {
+        let mut accrete = crate::Accrete::new(1);
+        accrete.stellar_age = Some(-1.0);
+        accrete.star();
+    }
+
+    #[test]
+    fn a_brown_dwarf_is_cool_at_any_age() {
+        let dwarf = |age| PrimaryStar::observed(0.05, None, None, Some(age));
+        for age in [0.0, 1.0e6, 1.0e8] {
+            // The cooling law alone would give infinity at birth and 13,700 K at a million years.
+            assert_eq!(
+                dwarf(age).stellar_luminosity,
+                dwarf(1.0e8).stellar_luminosity
+            );
+            assert!((2800.0..3300.0).contains(&dwarf(age).stellar_surface_temp));
+        }
+        assert!(dwarf(1.0e9).stellar_luminosity < dwarf(1.0e8).stellar_luminosity);
+        // What it was when its planets formed does not depend on how old it is now.
+        assert_eq!(
+            dwarf(5.0e9).formation_luminosity(),
+            dwarf(1.0e8).stellar_luminosity
+        );
+    }
+
+    /// The temperature follows here from the light and a fixed radius. The same paper has a fit for it:
+    /// Burrows et al. (2001), equation 2.
+    #[test]
+    fn brown_dwarfs_are_as_hot_as_their_paper_says() {
+        for mass in [0.02, 0.03, 0.05, 0.07] {
+            for age in [1.0e8, 1.0e9, 5.0e9] {
+                let theirs = 1550.0 * (1.0e9_f64 / age).powf(0.32) * (mass / 0.05_f64).powf(0.83);
+                let ours = PrimaryStar::observed(mass, None, None, Some(age)).stellar_surface_temp;
+                assert!(
+                    (ours / theirs - 1.0).abs() < 0.13,
+                    "{mass} {age}: {ours} {theirs}"
+                );
+            }
+        }
     }
 
     #[test]

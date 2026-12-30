@@ -57,12 +57,17 @@ const HEAVIEST_COOLING: f64 = 0.070;
 /// 0.104, whatever the temperature. Lighter bodies down to about Saturn's mass are much the same size.
 const COOLING_RADIUS: f64 = 0.1;
 
+/// Age in years from which the cooling law is used. It is for old bodies. Younger ones still shrink, which
+/// a fixed radius leaves out, and at a million years the two together would give a brown dwarf the
+/// temperature of a hot star. The limit is this crate's choice.
+pub const YOUNGEST_COOLING: f64 = 1.0e8;
+
 /// Luminosity in solar units of a cooling body, mass in solar masses and age in years.
 ///
 /// Equation 1 of Burrows et al. (2001), Rev. Mod. Phys. 73, 719, with their reference opacity. It is
 /// for old bodies of about 0.0005 to 0.07 solar masses.
 fn cooling_luminosity(mass: f64, age: f64) -> f64 {
-    4.0e-5 * (1.0e9 / age).powf(1.3) * (mass / 0.05).powf(2.64)
+    4.0e-5 * (1.0e9 / age.max(YOUNGEST_COOLING)).powf(1.3) * (mass / 0.05).powf(2.64)
 }
 
 /// Luminosity in solar units of a star with this mass, in solar masses. The age, in years, matters

@@ -2,7 +2,6 @@
 //! change to the science: `cargo run --release --example report`.
 
 use accretionary::Accrete;
-use accretionary::consts::EARTH_MASSES_PER_SOLAR_MASS;
 use std::thread;
 
 /// Name, orbit (AU), eccentricity, mass (Earths), radius (Earths), temperature (K), pressure (bar).
@@ -36,7 +35,7 @@ fn main() {
                 accrete.stellar_mass = 1.0;
                 accrete.planet_a = a;
                 accrete.planet_e = e;
-                accrete.planet_mass = mass / EARTH_MASSES_PER_SOLAR_MASS;
+                accrete.set_planet_earth_masses(mass);
                 accrete.post_accretion_intensity = 0;
                 accrete.planet()
             })
@@ -58,20 +57,24 @@ fn main() {
 
     println!("\n400 systems for each star\n");
     println!(
-        "| Star, solar masses | Luminosity | Planets | Giants | Rocky with air | Their median K | 273-323 K with water | Moons |\n|---|---|---|---|---|---|---|---|"
+        "| Star, solar masses | Luminosity | Planets | Giants | Rocky with air | Their median K | 273-323 K with water | Moons | Habitable zone where planets can form |\n|---|---|---|---|---|---|---|---|---|"
     );
     let rows: Vec<_> = [0.1, 0.3, 0.7, 1.0, 1.2, 2.0, 18.0, 60.0]
         .map(|mass| {
             thread::spawn(move || {
                 let (mut planets, mut giants, mut moons, mut mild) = (0, 0, 0, 0);
                 let mut airy = vec![];
-                let mut light = 0.0;
+                let (mut light, mut reach) = (0.0, 0.0);
                 for seed in 0..400 {
                     let mut accrete = Accrete::new(seed);
                     accrete.stellar_mass = mass;
                     accrete.post_accretion_intensity = 200;
                     let system = accrete.planetary_system();
                     light = system.primary_star.stellar_luminosity;
+                    let (inner, outer) = system.primary_star.ecosphere;
+                    let from = inner.max(system.planetesimal_inner_bound);
+                    let to = outer.min(system.planetesimal_outer_bound);
+                    reach = ((to - from) / (outer - inner)).max(0.0) * 100.0;
                     for p in &system.planets {
                         planets += 1;
                         moons += p.moons.len();
@@ -91,7 +94,7 @@ fn main() {
                     k => format!("{k:.0}"),
                 };
                 format!(
-                    "| {mass} | {light:.3e} | {planets} | {giants} | {share}% of {rocky} | {kelvin} | {mild} | {moons} |",
+                    "| {mass} | {light:.3e} | {planets} | {giants} | {share}% of {rocky} | {kelvin} | {mild} | {moons} | {reach:.0}% |",
                 )
             })
         })
