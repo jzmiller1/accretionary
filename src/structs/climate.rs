@@ -126,11 +126,11 @@ fn surface_warming(optical_depth: f64, mixing: f64) -> f64 {
     ((1.0 + top) / 2.0 * (ground / top).powf(mixing)).powf(0.25)
 }
 
-/// Above this, in K, nitrogen cannot be liquid.
-const NITROGEN_CRITICAL: f64 = 126.2;
-
 /// Pressure in bar of the vapor over nitrogen, frozen or liquid. Clausius-Clapeyron through the triple point
 /// (63.15 K, 0.125 bar) and Pluto (37 K, 11 microbar), or the boiling point (77.36 K, 1.013 bar).
+///
+/// Above 126.2 K nitrogen cannot be liquid, and there is no such limit. Going on with the same curve is a rule of
+/// thumb: a world whose star brightens lets go of what it froze bit by bit, and not all at once.
 fn nitrogen_vapor(temp: f64) -> f64 {
     let heat = if temp < 63.15 { 834.0 } else { 719.0 };
     0.125 * (heat * (1.0 / 63.15 - 1.0 / temp)).exp()
@@ -249,11 +249,9 @@ impl World {
         let equilibrium = self.equilibrium_temp(BARE_ALBEDO);
         let from_ice = ICY * self.gravity.powi(2) * self.nitrogen;
         let mut pressure_bar = (self.gas(LOCKED) + from_ice) * gas_scatter;
-        if equilibrium < NITROGEN_CRITICAL {
-            // The rest is frozen or liquid. Air this thick warms the ground, and could keep more of it up,
-            // but it would first have to be there: this is a world that began cold.
-            pressure_bar = pressure_bar.min(nitrogen_vapor(equilibrium));
-        }
+        // The rest is frozen or liquid. Air this thick warms the ground, and could keep more of it up,
+        // but it would first have to be there: this is a world that began cold.
+        pressure_bar = pressure_bar.min(nitrogen_vapor(equilibrium));
         let depth = EARTH_DEPTH * pressure_bar.powi(2);
         let mut temp_kelvin = equilibrium * surface_warming(depth, EARTH_MIXING);
         if starlight <= outer {
@@ -367,6 +365,26 @@ mod tests {
                     assert!(change < 15.0, "{mass} {step}: {last:?} {now:?}");
                     last = now;
                 }
+            }
+        }
+    }
+
+    /// A world that formed cold, as its star brightens. At 5.6 times the Sun's light it passes 126 K.
+    #[test]
+    fn a_brightening_star_frees_nitrogen_bit_by_bit() {
+        for seed in 0..8 {
+            let at = |step: u32| {
+                let mut here = world(0.7, 0.88, 10.0, true);
+                here.luminosity = 1.0 + 0.02 * f64::from(step);
+                here.nitrogen = 1.0;
+                here.climate(&mut ChaCha8Rng::seed_from_u64(seed))
+            };
+            let mut last = at(0);
+            for step in 1..400 {
+                let now = at(step);
+                let grown = now.pressure_bar / last.pressure_bar;
+                assert!((0.999..1.12).contains(&grown), "{step}: {last:?} {now:?}");
+                last = now;
             }
         }
     }

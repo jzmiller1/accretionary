@@ -71,7 +71,7 @@ The same seed and settings give the same system. `Accrete::planet()` makes one p
 Earths. The settings are described on `Accrete`. A star that cannot exist, such as one with a negative age,
 is a panic; `PrimaryStar::try_observed` gives an error instead.
 
-Systems saved with serde before `ice_share` was added to `Planetesimal` cannot be loaded. Make them again from
+Systems saved with serde before `ice_share` and `nitrogen_share` were added to `Planetesimal` cannot be loaded. Make them again from
 their seed, which gives other planets.
 
 ```bash
