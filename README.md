@@ -30,7 +30,7 @@ request at a time. Replaced so far:
 |---|---|
 | Light and size of stars and brown dwarfs | Pecaut and Mamajek 2013 (table version 2022.04.16); Burrows et al. 2001; Baraffe et al. 2015 for young small ones |
 | Habitable zone | Kopparapu et al. 2014 |
-| Orbits of stars that lost mass | they widen in proportion: Veras et al. 2011. Tides from a giant are left out |
+| Orbits of stars that lost mass | they widen in proportion, for a slow and even loss: Veras et al. 2011. Tides from a giant are left out |
 | Planets swallowed by their star | those whose orbit reaches the surface it has now. A larger size it had before is not known here: Villaver et al. 2014 |
 | Size of solid bodies | Fortney, Marley and Barnes 2007, table 1 |
 | Size of giants | Fortney, Marley and Barnes 2007, table 4; Thorngren et al. 2016 for their cores |

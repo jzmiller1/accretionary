@@ -190,8 +190,18 @@ impl System {
         }
     }
 
-    /// Widens the orbits for the mass the star has lost, and works out the environment of every planet in the light
-    /// the star has now. Those it has swallowed are taken away, with their moons and rings.
+    /// Lets the time since the planets formed pass, from their formation to the age of the star: orbits widen for the
+    /// mass it has lost.
+    ///
+    /// For once, between `post_accretion` and `process_planets`. A second time ages them again.
+    pub fn grow_old(&mut self) {
+        for planet in &mut self.planets {
+            planet.widen_orbit(&self.primary_star);
+        }
+    }
+
+    /// Works out the environment of every planet in the light the star has now. It can be done again, and
+    /// then moves no orbit or ring: `grow_old` does that. Those it has swallowed are taken away, with their moons and rings.
     ///
     /// Swallowed are those whose orbit now reaches the surface the star has now. More planets can be lost, to the
     /// star's tides or to a larger size it had before: Villaver et al. (2014), ApJ 794, 3. A star that shrank
@@ -199,9 +209,6 @@ impl System {
     pub fn process_planets(&mut self, rng: &mut dyn RngCore) {
         let star = &self.primary_star;
         let seed = rng.next_u64();
-        for planet in &mut self.planets {
-            planet.widen_orbit(star);
-        }
         self.planets
             .retain(|planet| perihelion_distance(&planet.a, &planet.e) > star.stellar_radius_au);
         for planet in self.planets.iter_mut() {
@@ -656,16 +663,46 @@ mod tests {
             let (before, after) = (of(2.0, None), of(0.5, Some(2.0)));
             assert_eq!(before.len(), after.len());
             for (before, after) in before.iter().zip(&after) {
-                assert!((after.a / before.a - 4.0).abs() < 1.0e-12);
+                let wider = (2.0 + after.mass) / (0.5 + after.mass);
+                assert!((after.a / before.a / wider - 1.0).abs() < 1.0e-12);
                 assert_eq!((&before.id, before.e), (&after.id, after.e));
                 let ratio = after.orbital_period_days / before.orbital_period_days;
-                // The square of the mass.
-                assert!((ratio / 16.0 - 1.0).abs() < 0.05, "{ratio}");
+                // The square of the mass of both together.
+                assert!((ratio / wider.powi(2) - 1.0).abs() < 1.0e-9, "{ratio}");
                 for moon in &after.moons {
                     assert_eq!(moon.distance_to_primary_star, after.a);
                 }
             }
         }
+    }
+
+    #[test]
+    fn working_out_a_system_again_moves_no_orbit() {
+        for seed in 0..5 {
+            let mut accrete = crate::Accrete::new(seed);
+            accrete.stellar_mass = 0.5;
+            accrete.stellar_initial_mass = Some(2.0);
+            // Saved and loaded, which can round the last digit.
+            let saved = serde_json::to_string(&accrete.planetary_system()).unwrap();
+            let system: System = serde_json::from_str(&saved).unwrap();
+            let mut again = system.clone();
+            again.process_planets(&mut ChaCha8Rng::seed_from_u64(7));
+            assert_eq!(system.planets.len(), again.planets.len());
+            for (once, twice) in system.planets.iter().zip(&again.planets) {
+                let orbit = |p: &Planetesimal| [p.a, p.b, p.e, p.orbital_period_days, p.mass];
+                for (once, twice) in orbit(once).into_iter().zip(orbit(twice)) {
+                    assert!((once / twice - 1.0).abs() < 1.0e-12, "{once} {twice}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_companion_as_heavy_as_the_star_holds_on_to_it() {
+        let star = PrimaryStar::new(0.5).with_initial_mass(2.0).unwrap();
+        let mut heavy = body(1.0, 0.5, 70000.0);
+        heavy.widen_orbit(&star);
+        assert!((heavy.a - 2.5).abs() < 1.0e-12);
     }
 
     #[test]

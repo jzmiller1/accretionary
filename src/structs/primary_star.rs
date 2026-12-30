@@ -141,20 +141,31 @@ impl PrimaryStar {
     /// This star, now that it has lost some of the mass it began with: a giant, or what is left of one. Its
     /// planets grow around the star it was, and then move out. See `Planetesimal::widen_orbit`.
     ///
-    /// An error if the mass is not a finite number, or is less than the star has now.
+    /// An error if the mass is not a finite number, is less than the star has now, or is so extreme that
+    /// nothing finite follows from it.
     pub fn with_initial_mass(self, initial_mass: f64) -> Result<Self, InvalidStar> {
-        if !(initial_mass.is_finite() && initial_mass >= self.stellar_mass) {
-            return Err(InvalidStar {
-                what: "initial mass",
-                value: initial_mass,
-            });
-        }
         let light = main_sequence::luminosity(initial_mass, self.age);
-        Ok(Self {
+        let star = Self {
             initial_mass,
             main_seq_age: main_sequence_age(initial_mass, light),
             ..self
-        })
+        };
+        let derived = [
+            initial_mass,
+            star.main_seq_age,
+            star.formation_luminosity(),
+            // How much wider orbits get.
+            initial_mass / self.stellar_mass,
+        ];
+        let possible = derived.iter().all(|x| x.is_finite() && *x > 0.0);
+        if possible && initial_mass >= self.stellar_mass {
+            Ok(star)
+        } else {
+            Err(InvalidStar {
+                what: "initial mass",
+                value: initial_mass,
+            })
+        }
     }
 
     /// The light the planets grew in: that of a star of its initial mass at 100 million years, the youngest
@@ -329,7 +340,7 @@ mod tests {
     #[test]
     fn a_star_cannot_have_gained_mass() {
         let star = PrimaryStar::new(1.0);
-        for mass in [0.99, 0.0, f64::NAN, f64::INFINITY] {
+        for mass in [0.99, 0.0, -1.0, f64::NAN, f64::INFINITY, 1.0e200] {
             assert_eq!(
                 star.with_initial_mass(mass).unwrap_err().what,
                 "initial mass"

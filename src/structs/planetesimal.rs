@@ -319,12 +319,13 @@ impl Planetesimal {
 
     /// Moves a planet out for the mass its star has lost since the planet formed.
     ///
-    /// Where a star loses mass slowly next to the planet's year, the orbit's size times the star's mass stays
-    /// the same and so does its eccentricity: Hadjidemetriou (1963), Icarus 2, 440, and Veras et al. (2011),
-    /// MNRAS 417, 2104, who find that only bodies beyond a few hundred AU stray far from it. No planet here forms that far out. Tides that pull planets
+    /// Where mass is lost evenly in all directions and slowly next to the planet's year, the orbit's size times the mass of star and
+    /// planet together stays the same, and so does its eccentricity: Hadjidemetriou (1963), Icarus 2, 440, and Veras et al. (2011),
+    /// MNRAS 417, 2104. They find that for most stars only bodies beyond a few hundred AU stray far from it. No
+    /// planet here forms that far out. The faster a star loses its mass, the nearer in that begins. Tides that pull planets
     /// near a giant in, and gas and heat that wear them away, are left out.
     pub(crate) fn widen_orbit(&mut self, star: &PrimaryStar) {
-        let wider = star.initial_mass / star.stellar_mass;
+        let wider = (star.initial_mass + self.mass) / (star.stellar_mass + self.mass);
         self.a *= wider;
         self.b *= wider;
         self.distance_to_primary_star = self.a;
