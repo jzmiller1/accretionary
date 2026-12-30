@@ -379,6 +379,36 @@ mod tests {
         assert!(near(shares(0.95), [0.0, 0.0, 0.0, 1.0]));
     }
 
+    /// Those that got past 5:2 and have not come to 2:1 yet still have a tilt of their own. One
+    /// random number for both used to turn all of them backwards.
+    #[test]
+    fn bodies_that_got_past_a_resonance_are_tilted_either_way() {
+        let star = PrimaryStar::observed(1.0, None, None, Some(3.889_768_93e8));
+        let mut mercury = body(0.387, 0.35, 3.301e26, 2440.0, 5.43, 1.0);
+        let (mut caught, mut upright, mut backwards) = (0, 0, 0);
+        for seed in 0..1000 {
+            let mut rng = ChaCha8Rng::seed_from_u64(seed);
+            mercury.derive_planetary_environment(&star, &1.0, &mut rng);
+            let turns = mercury.orbital_period_days * HOURS_PER_DAY / mercury.day_hours;
+            if mercury.resonant_period {
+                assert!((turns - 2.5).abs() < 1.0e-9 && mercury.axial_tilt == 0.0);
+                caught += 1;
+            } else {
+                assert!((2.0..2.5).contains(&turns), "{turns}");
+                if mercury.axial_tilt < 90.0 {
+                    upright += 1;
+                } else {
+                    backwards += 1;
+                }
+            }
+        }
+        // Makarov's chance is 0.52.
+        assert!((470..570).contains(&caught), "{caught}");
+        let half = (1000 - caught) / 2;
+        assert!((half - 45..half + 45).contains(&upright), "{upright}");
+        assert!((half - 45..half + 45).contains(&backwards), "{backwards}");
+    }
+
     #[test]
     fn a_body_is_caught_only_in_a_resonance_it_comes_to() {
         let mut mercury = body(0.387, 0.9, 3.301e26, 2440.0, 5.43, 1.0);
