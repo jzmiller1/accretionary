@@ -126,10 +126,25 @@ mod tests {
         assert!(earth_moon_roche_limit > 9400.0 && earth_moon_roche_limit < 9600.0);
     }
 
-    /// Saturn's bright rings end 136,775 km from its center. They are of ice, here a moon of 200 km. The
-    /// limit is 6% short of that.
+    /// 2.44 radii of the planet for a moon of the same density, and the cube root of the ratio for others.
     #[test]
-    fn saturns_rings_end_where_ice_moons_break_up() {
+    fn the_fluid_limit_is_roches() {
+        let mass = |density: f64, radius: f64| density * radius.powi(3);
+        for (planet, moon) in [(1.0, 1.0), (0.7, 3.5), (5.5, 0.9)] {
+            let limit = fluid_roche_limit_au(&mass(planet, 60_000.0), &mass(moon, 300.0), &300.0);
+            let radii = limit * KM_PER_AU / 60_000.0;
+            let expected = 2.44 * (planet / moon).powf(1.0 / 3.0);
+            assert!(
+                (radii / expected - 1.0).abs() < 1.0e-12,
+                "{radii} {expected}"
+            );
+        }
+    }
+
+    /// A check of scale only. Saturn's bright rings end 136,775 km from its center, but moons hold that edge in
+    /// place (Tajeddine et al. 2017, ApJS 232, 28), not the limit for a moon of ice.
+    #[test]
+    fn the_fluid_limit_is_about_as_wide_as_saturns_rings() {
         let saturn = 95.16 / EARTH_MASSES_PER_SOLAR_MASS;
         let grams = 0.93 * 4.0 / 3.0 * PI * (200.0 * CM_PER_KM).powi(3);
         let moon = grams / SOLAR_MASS_IN_GRAMS;

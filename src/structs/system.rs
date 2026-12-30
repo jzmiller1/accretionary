@@ -408,9 +408,21 @@ pub(crate) fn finish_planet(planet: &mut Planetesimal, star: &PrimaryStar, seed:
 
     let moons = std::mem::take(&mut planet.moons);
     planet.derive_planetary_environment(star, &star.stellar_mass, &mut own_rng(&planet.id));
-    // The planet may have grown since the ring formed, or swollen in brighter light.
-    let radius = planet.radius / KM_PER_AU;
-    planet.rings.retain(|ring| ring.edges().0 > radius);
+    // The planet may have grown since a ring formed, or swollen in brighter light. What falls on it makes it
+    // heavier, which can bring down the next ring. What the ring was made of is not known, so the planet's
+    // share of ice stays.
+    loop {
+        let radius = planet.radius / KM_PER_AU;
+        let (fallen, left): (Vec<_>, Vec<_>) = std::mem::take(&mut planet.rings)
+            .into_iter()
+            .partition(|ring| ring.edges().0 <= radius);
+        planet.rings = left;
+        if fallen.is_empty() {
+            break;
+        }
+        planet.mass += fallen.iter().map(|ring| ring.mass).sum::<f64>();
+        planet.derive_planetary_environment(star, &star.stellar_mass, &mut own_rng(&planet.id));
+    }
     for mut moon in moons {
         let mut moon_rng = own_rng(&moon.id);
         if moon.a <= outermost_moon(planet, &star.stellar_mass, moon.e) {
@@ -470,9 +482,10 @@ fn capture_moon(
 
 /// Moons whose orbit takes them to where the planet's tides pull them apart become rings there.
 ///
-/// Nothing holds a moon together but its own gravity here, which is right for large ones. Small solid moons can
-/// last nearer in. All of the moon stays in the ring, even if it would have hit the planet: a rule of
-/// thumb.
+/// This crate's own choices: a moon breaks up as a fluid would, all at once, as soon as its closest approach
+/// is within the limit. All of it stays in a ring at the limit, even if it would have hit the planet. Loose
+/// rubble lasts nearer in than a fluid, and one with a dense core loses only its mantle: Leinhardt et al. (2012),
+/// MNRAS 424, 1419. Solid moons last nearer in too.
 fn moons_to_rings(planet: &mut Planetesimal, mut events_log: Option<&mut AccreteEvents>) {
     let mut next_moons = Vec::new();
     for m in planet.moons.iter_mut() {
@@ -629,8 +642,9 @@ mod tests {
         low.a = 60_000.0 / KM_PER_AU;
         planet.rings.push(low);
         planet.is_gas_giant = true;
+        let mass = planet.mass + planet.rings[1].mass;
         finish_planet(&mut planet, &PrimaryStar::new(1.0), 1);
-        assert_eq!(planet.rings.len(), 1);
+        assert_eq!((planet.rings.len(), planet.mass), (1, mass));
 
         let mut rings = 0;
         for seed in 0..20 {
@@ -642,6 +656,68 @@ mod tests {
             }
         }
         assert!(rings > 200, "{rings}");
+    }
+
+    /// Seed 132 has a planet of 82 Earths that swells into a ring of 4.6 Earths. The ring's mass used to vanish.
+    #[test]
+    fn a_ring_that_falls_makes_its_planet_heavier() {
+        let mut accrete = crate::Accrete::new(132);
+        accrete.stellar_mass = 1.0;
+        accrete.events_log = Some(vec![]);
+        let system = accrete.planetary_system();
+        let planet = system.planets.iter().find(|p| p.id == "m8dWiXh").unwrap();
+        assert!((86.0..87.0).contains(&planet.earth_masses));
+
+        // Everything else follows from the new mass.
+        let star = &system.primary_star;
+        let mut again = planet.clone();
+        finish_planet(&mut again, star, 1);
+        assert_eq!(
+            (
+                again.mass,
+                again.radius,
+                again.density,
+                again.surface_accel,
+                again.hill_sphere
+            ),
+            (
+                planet.mass,
+                planet.radius,
+                planet.density,
+                planet.surface_accel,
+                planet.hill_sphere
+            )
+        );
+        assert_eq!(
+            (again.rings, again.moons.len()),
+            (planet.rings.clone(), planet.moons.len())
+        );
+    }
+
+    /// A ring that brings down a second one when it falls.
+    #[test]
+    fn falling_rings_are_checked_again() {
+        let mass = 30.0 / EARTH_MASSES_PER_SOLAR_MASS;
+        let mut planet = body(5.2, mass, 0.0);
+        planet.is_gas_giant = true;
+        let star = PrimaryStar::new(1.0);
+        let radius = |mass| size::radius_km(mass, true, 0.0, 5.2, 1.0) / KM_PER_AU;
+        let (light, heavy) = (radius(mass), radius(2.0 * mass));
+        assert!(heavy > 1.1 * light);
+        let ring = |a: f64, mass: f64| Ring {
+            a,
+            mass,
+            width: 1.0,
+            id: String::new(),
+        };
+        let between = (light + heavy) / 2.0;
+        planet.rings = vec![
+            ring(between, 1.0e-9),
+            ring(light, mass),
+            ring(3.0 * heavy, 1.0e-9),
+        ];
+        finish_planet(&mut planet, &star, 1);
+        assert_eq!((planet.rings.len(), planet.mass), (1, mass + mass + 1.0e-9));
     }
 
     /// Nitrogen came with ice from 5.4 AU outward, and as much as Titan's from 9.6.
