@@ -2,6 +2,7 @@ use rand::RngCore;
 
 use crate::consts::*;
 use crate::structs::planetesimal::*;
+use crate::structs::size::solid_radius_km;
 use crate::utils::*;
 
 /// This function, given the orbital radius of a planet in AU, returns the orbital 'zone' of the particle.
@@ -20,40 +21,25 @@ pub fn volume_radius(mass: &f64, density: &f64) -> f64 {
     ((3.0 * volume) / (4.0 * PI)).powf(0.33) / CM_PER_KM
 }
 
+/// Radius in km of a body of this mass in solar masses. Used while bodies form; a finished giant gets
+/// its radius from `empirical_density`.
+pub fn forming_radius(mass: &f64, giant: &bool, zone: &i32) -> f64 {
+    if *giant {
+        kothari_giant_radius(mass, zone)
+    } else {
+        solid_radius_km(*mass, *zone)
+    }
+}
+
 /// Returns the radius of the planet in kilometers.
 /// The mass passed in is in units of solar masses, the orbital radius in A.U.
 /// This formula is listed as eq.9 in Fogg's article, although some typos crop up in that eq. See "The Internal Constitution of Planets", by Dr. D. S. Kothari, Mon. Not. of the Royal Astronomical Society, vol 96 pp.833-843, 1936 for the derivation. Specifically, this is Kothari's eq.23, which appears on page 840.
-pub fn kothari_radius(mass: &f64, giant: &bool, zone: &i32) -> f64 {
-    let mut atomic_weight = 0.0;
-    let mut atomic_num = 0.0;
-
-    match (zone, giant) {
-        (1, true) => {
-            atomic_weight = 9.5;
-            atomic_num = 4.5;
-        }
-        (1, false) => {
-            atomic_weight = 15.0;
-            atomic_num = 8.0;
-        }
-        (2, true) => {
-            atomic_weight = 2.47;
-            atomic_num = 2.0;
-        }
-        (2, false) => {
-            atomic_weight = 10.0;
-            atomic_num = 5.0;
-        }
-        (3, true) => {
-            atomic_weight = 7.0;
-            atomic_num = 4.0;
-        }
-        (3, false) => {
-            atomic_weight = 10.0;
-            atomic_num = 5.0;
-        }
-        (_, _) => (),
-    }
+fn kothari_giant_radius(mass: &f64, zone: &i32) -> f64 {
+    let (atomic_weight, atomic_num): (f64, f64) = match zone {
+        1 => (9.5, 4.5),
+        2 => (2.47, 2.0),
+        _ => (7.0, 4.0),
+    };
 
     let mut temp: f64 = atomic_weight * atomic_num;
     temp = 2.0 * BETA_20 * SOLAR_MASS_IN_GRAMS.powf(1.0 / 3.0) / (A1_20 * temp.powf(1.0 / 3.0));

@@ -119,7 +119,7 @@ impl System {
                     p.is_dwarf_planet = true;
                 }
                 p.orbit_zone = orbital_zone(stellar_luminosity, p.distance_to_primary_star);
-                p.radius = kothari_radius(&p.mass, &p.is_gas_giant, &p.orbit_zone);
+                p.radius = forming_radius(&p.mass, &p.is_gas_giant, &p.orbit_zone);
 
                 p.event("planetesimal_updated", events_log.as_deref_mut());
 
@@ -336,7 +336,7 @@ fn coalesce_two_planets(
     coalesced.e = new_eccn;
     coalesced.b = semi_minor_axis(new_axis, new_eccn);
     coalesced.is_gas_giant = a.is_gas_giant || b.is_gas_giant;
-    coalesced.radius = kothari_radius(
+    coalesced.radius = forming_radius(
         &coalesced.mass,
         &coalesced.is_gas_giant,
         &coalesced.orbit_zone,

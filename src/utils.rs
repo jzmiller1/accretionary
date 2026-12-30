@@ -91,6 +91,18 @@ pub fn semi_minor_axis(a: f64, e: f64) -> f64 {
     a * (1.0 - e.powf(2.0)).sqrt()
 }
 
+/// Interpolates `(x, y)` pairs in the logarithm of `x`. Outside them the nearest pair's slope goes on.
+pub fn interpolate(points: impl Iterator<Item = (f64, f64)> + Clone, x: f64) -> f64 {
+    let mut pairs = points.clone().zip(points.skip(1)).peekable();
+    let ((x0, y0), (x1, y1)) = loop {
+        let pair = pairs.next().expect("at least two points");
+        if x <= pair.1.0 || pairs.peek().is_none() {
+            break pair;
+        }
+    };
+    y0 + (y1 - y0) * (x / x0).ln() / (x1 / x0).ln()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

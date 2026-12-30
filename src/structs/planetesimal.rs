@@ -222,7 +222,7 @@ impl Planetesimal {
             );
             self.radius = volume_radius(&self.mass, &self.density);
         } else {
-            self.radius = kothari_radius(&self.mass, &self.is_gas_giant, &self.orbit_zone);
+            self.radius = size::solid_radius_km(self.mass, self.orbit_zone);
             self.density = volume_density(&self.mass, &self.radius);
         }
         self.orbital_period_days = period(&self.a, &self.mass, primary_mass);
@@ -310,7 +310,7 @@ impl Planetesimal {
             Planetesimal::new(planetesimal_inner_bound, planetesimal_outer_bound, rng);
         random_body.mass = rng.gen_range(PLANETESIMAL_MASS..PROTOPLANET_MASS * 1.0e5);
         random_body.orbit_zone = 3;
-        random_body.radius = kothari_radius(
+        random_body.radius = forming_radius(
             &random_body.mass,
             &random_body.is_gas_giant,
             &random_body.orbit_zone,
