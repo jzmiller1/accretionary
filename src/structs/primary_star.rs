@@ -66,6 +66,12 @@ impl PrimaryStar {
             color,
         }
     }
+
+    /// The light the planets grew in: that of a main-sequence star of this mass, however bright the
+    /// star has become since. It decides which planets could hold on to gas.
+    pub fn formation_luminosity(&self) -> f64 {
+        main_sequence::luminosity(self.stellar_mass, MAX_SYSTEM_AGE)
+    }
 }
 
 /// Main sequence star age
