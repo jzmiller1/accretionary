@@ -40,10 +40,11 @@ request at a time. Replaced so far:
 | Heat from inside giants | Li et al. 2018 for Jupiter; scaled by mass, which is a rule of thumb |
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
 | How far out a moon can be | Rosario-Franco et al. 2020 |
+| Which rocky worlds have active volcanoes | Unterborn et al. 2022, or for as long as the star lasts where plates move: Kite et al. 2009. That plates move on every world with seas is this crate's choice |
 | Where moons break up into rings | Roche 1849, for a fluid moon. That it breaks up all at once, into a ring at that distance, is a simplification |
 | Tilt | every direction equally likely: Kokubo and Ida 2007; Miguel and Brunini 2010. An extrapolation for giants |
 
-No source, rules of thumb: the hottest and coldest of the year, which planets end in a 3:2 resonance, tectonic activity, magnetic fields, how wide and heavy rings are, and how much gas and water a world has.
+No source, rules of thumb: the hottest and coldest of the year, which planets end in a 3:2 resonance, magnetic fields, how wide and heavy rings are, and how much gas and water a world has.
 Not replaced yet: how planets form, which is still Dole's model of 1969. It gives gas to
 fewer planets of 5 to 17 Earth masses than those seen in transit seem to have, and makes none in the habitable zones of the smallest stars.
 
@@ -73,7 +74,7 @@ The same seed and settings give the same system. `Accrete::planet()` makes one p
 Earths. The settings are described on `Accrete`. A star that cannot exist, such as one with a negative age,
 is a panic; `PrimaryStar::try_observed` gives an error instead.
 
-Systems saved with serde before `ice_share` and `nitrogen_share` were added to `Planetesimal` cannot be loaded. Make them again from
+Systems saved with serde before `ice_share` and `nitrogen_share` were added to `Planetesimal`, or `tectonic_activity` became `volcanic_activity`, cannot be loaded. Make them again from
 their seed, which gives other planets.
 
 ```bash

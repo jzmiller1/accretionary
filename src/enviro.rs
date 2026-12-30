@@ -363,7 +363,7 @@ mod tests {
         let mut rng = ChaCha8Rng::seed_from_u64(1);
         let mut derive = |planet: &mut Planetesimal| {
             planet.derive_planetary_environment(&star_like_the_sun(1.0), &1.0, &mut rng);
-            (planet.is_tidally_locked, planet.tectonic_activity)
+            (planet.is_tidally_locked, planet.volcanic_activity)
         };
         assert_eq!(derive(&mut planet), (true, false));
         planet.a = 1.0;

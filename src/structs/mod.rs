@@ -2,6 +2,7 @@
 pub mod climate;
 pub mod dust;
 pub mod habitable_zone;
+mod interior;
 pub mod main_sequence;
 pub mod planetesimal;
 pub mod primary_star;

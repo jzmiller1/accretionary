@@ -75,7 +75,8 @@ pub struct Planetesimal {
     // dwarf planet may have an astroid field or other objects on its orbit
     pub is_dwarf_planet: bool,
     pub hill_sphere: f64,
-    pub tectonic_activity: bool,
+    /// Volcanoes give off gas at more than a tenth of Earth's rate. Says nothing about moving plates.
+    pub volcanic_activity: bool,
     pub magnetosphere: bool,
     // if planet had collision with other objects
     pub has_collision: bool,
@@ -138,7 +139,7 @@ impl Planetesimal {
             is_dwarf_planet: false,
             orbit_clearing: 0.0,
             hill_sphere: 0.0,
-            tectonic_activity: false,
+            volcanic_activity: false,
             magnetosphere: false,
             has_collision: false,
             id,
@@ -196,7 +197,7 @@ impl Planetesimal {
             is_dwarf_planet: false,
             orbit_clearing: 0.0,
             hill_sphere: 0.0,
-            tectonic_activity: false,
+            volcanic_activity: false,
             magnetosphere: false,
             has_collision: false,
             id: String::new(),
@@ -308,13 +309,11 @@ impl Planetesimal {
         self.escape_velocity_km_per_sec = self.escape_velocity / CM_PER_KM;
         self.is_tidally_locked = check_tidal_lock(self.day_hours, self.orbital_period_days);
 
-        // Rules of thumb of accrete, with no source. Volcanoes and moving plates on rocky bodies of
-        // about Earth's mass, or that were formed by a large collision.
-        self.tectonic_activity =
-            !self.is_gas_giant && ((0.5..1.5).contains(&self.earth_masses) || self.has_collision);
+        self.volcanic_activity = interior::volcanic_activity(self, *age, rng);
 
         // A magnetic field needs a moving, conducting inside. Air does not make one: Venus has none.
-        self.magnetosphere = self.is_gas_giant || self.tectonic_activity;
+        // That volcanoes show it is a rule of thumb.
+        self.magnetosphere = self.is_gas_giant || self.volcanic_activity;
     }
 
     /// Makes the body of what is found on its orbit, in the light its star had when planets formed.
@@ -424,7 +423,7 @@ impl Planetesimal {
             is_dwarf_planet,
             orbit_clearing,
             hill_sphere: 0.0,
-            tectonic_activity: false,
+            volcanic_activity: false,
             magnetosphere: false,
             has_collision: false,
             id,
