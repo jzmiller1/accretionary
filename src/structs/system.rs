@@ -6,6 +6,7 @@ use crate::utils::*;
 
 use rand::distributions::WeightedIndex;
 use rand::prelude::*;
+use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -191,11 +192,7 @@ impl System {
     pub fn process_planets(&mut self, rng: &mut dyn RngCore) {
         let star = &self.primary_star;
         for planet in self.planets.iter_mut() {
-            lose_far_moons(planet, &star.stellar_mass);
-            planet.derive_planetary_environment(star, &star.stellar_mass, rng);
-            for moon in planet.moons.iter_mut() {
-                moon.derive_planetary_environment(star, &planet.mass, rng);
-            }
+            finish_planet(planet, star, rng);
         }
     }
 }
@@ -377,18 +374,32 @@ fn coalesce_two_planets(
 
 /// The widest orbit, in AU, on which a moon of this eccentricity stays with the planet.
 ///
-/// Domingos, Winter and Yokoyama (2006), MNRAS 373, 1227, for moons that go round the way the planet
-/// goes round its star. Moons going the other way are stable almost twice as far out, which is not used.
+/// Rosario-Franco et al. (2020), AJ 159, 260, table 1: moons that lasted 100,000 orbits of the planet from
+/// every place they were started, in the plane of its orbit and going round the same way. The older limit of
+/// Domingos et al. (2006), 0.49 of the Hill radius, lets most moons near it escape, depending on where
+/// they start. Moons going the other way are stable farther out, which is not used.
 fn outermost_moon(planet: &Planetesimal, stellar_mass: &f64, moon_e: f64) -> f64 {
     let hill_radius = planet.a * (planet.mass / (3.0 * stellar_mass)).cbrt();
-    0.4895 * (1.0 - 1.0305 * planet.e - 0.2738 * moon_e).max(0.0) * hill_radius
+    0.4031 * (1.0 - 1.1230 * planet.e - 0.1862 * moon_e).max(0.0) * hill_radius
 }
 
-/// Lets go of the moons that are too far out to stay, now that the planet's orbit is final.
-pub fn lose_far_moons(planet: &mut Planetesimal, stellar_mass: &f64) {
-    let mut moons = std::mem::take(&mut planet.moons);
-    moons.retain(|moon| moon.a <= outermost_moon(planet, stellar_mass, moon.e));
-    planet.moons = moons;
+/// Works out the environment of a planet and its moons, now that its orbit is final. Moons that are too
+/// far out to stay are let go.
+///
+/// Each body draws from random numbers of its own, so that a moon more or less changes no other body.
+pub(crate) fn finish_planet(planet: &mut Planetesimal, star: &PrimaryStar, rng: &mut dyn RngCore) {
+    let mut own_rng = || ChaCha8Rng::seed_from_u64(rng.next_u64());
+    let (mut planet_rng, mut seeds) = (own_rng(), own_rng());
+
+    let moons = std::mem::take(&mut planet.moons);
+    planet.derive_planetary_environment(star, &star.stellar_mass, &mut planet_rng);
+    for mut moon in moons {
+        let mut moon_rng = ChaCha8Rng::seed_from_u64(seeds.next_u64());
+        if moon.a <= outermost_moon(planet, &star.stellar_mass, moon.e) {
+            moon.derive_planetary_environment(star, &planet.mass, &mut moon_rng);
+            planet.moons.push(moon);
+        }
+    }
 }
 
 /// Larger planetsimal capture smaller as moon. Takes ownership of both
@@ -476,7 +487,6 @@ fn innermost_planet(stellar_mass_ratio: &f64) -> f64 {
 mod tests {
     use super::*;
     use crate::consts::{EARTH_MASSES_PER_SOLAR_MASS, KM_PER_AU};
-    use rand_chacha::ChaCha8Rng;
 
     fn body(a: f64, mass: f64, radius: f64) -> Planetesimal {
         let mut body = Planetesimal::new(&0.3, &50.0, &mut ChaCha8Rng::seed_from_u64(1));
@@ -548,5 +558,83 @@ mod tests {
             }
         }
         assert!(moons > 50, "{moons}");
+    }
+
+    #[test]
+    fn a_moon_more_changes_no_other_body() {
+        let mut system = crate::Accrete::new(1).planetary_system();
+        let mut with_moon = system.clone();
+        let moon = |a: f64| {
+            let mut moon = body(a, 1.0e-9, 500.0);
+            moon.is_moon = true;
+            moon
+        };
+        // One that stays and one that is let go.
+        let near = 0.1 * outermost_moon(&system.planets[0], &1.0, 0.0);
+        with_moon.planets[0].moons.extend([moon(near), moon(1.0)]);
+        for s in [&mut system, &mut with_moon] {
+            s.process_planets(&mut ChaCha8Rng::seed_from_u64(7));
+        }
+        let moons = [&system, &with_moon].map(|s| s.planets[0].moons.len());
+        assert_eq!(moons[0] + 1, moons[1]);
+        with_moon.planets[0].moons.pop();
+        assert_eq!(system, with_moon);
+    }
+
+    /// The share of moons that cross the Hill radius within 100 orbits of a planet of a thousandth of its
+    /// star's mass, started on round orbits this many Hill radii wide at 16 places. Gravity of the star
+    /// and planet alone, in the frame that turns with them.
+    fn escapes(hill_radii: f64) -> usize {
+        let mu: f64 = 1.0e-3 / 1.001;
+        let hill = (mu / (3.0 * (1.0 - mu))).cbrt();
+        let a = hill_radii * hill;
+        let pull = |s: [f64; 4]| {
+            let [x, y, vx, vy] = s;
+            let star = (1.0 - mu) / (x + mu).hypot(y).powi(3);
+            let planet = mu / (x - 1.0 + mu).hypot(y).powi(3);
+            [
+                vx,
+                vy,
+                2.0 * vy + x - star * (x + mu) - planet * (x - 1.0 + mu),
+                -2.0 * vx + y - (star + planet) * y,
+            ]
+        };
+        let month = std::f64::consts::TAU * (a.powi(3) / mu).sqrt();
+        let escapes = |start: usize| {
+            let (sin, cos) = (std::f64::consts::TAU * start as f64 / 16.0).sin_cos();
+            let speed = (mu / a).sqrt() - a;
+            let mut s = [1.0 - mu + a * cos, a * sin, -speed * sin, speed * cos];
+            let mut time = 0.0;
+            while time < 100.0 * std::f64::consts::TAU {
+                let r = (s[0] - 1.0 + mu).hypot(s[1]);
+                if r > hill {
+                    return true;
+                }
+                // Runge-Kutta, in smaller steps near the planet.
+                let step = month / 256.0 * (r / a).powf(1.5).min(1.0);
+                let ahead = |k: [f64; 4], by: f64| std::array::from_fn(|i| s[i] + by * k[i]);
+                let k1 = pull(s);
+                let k2 = pull(ahead(k1, step / 2.0));
+                let k3 = pull(ahead(k2, step / 2.0));
+                let k4 = pull(ahead(k3, step));
+                s = std::array::from_fn(|i| {
+                    s[i] + step / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i])
+                });
+                time += step;
+            }
+            false
+        };
+        (0..16).filter(|&start| escapes(start)).count()
+    }
+
+    #[test]
+    fn moons_within_the_limit_stay_and_moons_beyond_it_may_not() {
+        let mut planet = body(1.0, 1.0e-3, 70_000.0);
+        planet.e = 0.0;
+        let hill = (1.0e-3_f64 / 3.0).cbrt();
+        let limit = outermost_moon(&planet, &1.0, 0.0) / hill;
+        assert_eq!(escapes(limit), 0);
+        // Where moons were allowed before.
+        assert!(escapes(0.489) > 12);
     }
 }

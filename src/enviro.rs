@@ -43,13 +43,17 @@ fn tidal_response(planet: &Planetesimal) -> (f64, f64) {
     }
 }
 
-/// Day length in hours, after tides from the body it orbits have slowed the planet for `age` years.
-/// `primary_mass` is in solar masses. A planet that has stopped turning relative to its primary is
-/// locked, or, on an orbit with an eccentricity over 0.1, in a spin-orbit resonance like Mercury's.
+/// Day length in hours, after tides from the body it orbits have acted on the planet for `age` years.
+/// `primary_mass` is in solar masses. Tides end when the planet turns once per orbit, which is a lock,
+/// or on an orbit with an eccentricity over 0.1 three times in two orbits, as Mercury does. Bodies that
+/// began slower than that are sped up at the same rate.
 ///
 /// The first day follows from mass and size: Fogg's eq. 12, after Goldreich and Soter (1966), Icarus 5, 375.
-/// The slowdown is that of tides with a constant phase lag, for a round orbit and no tilt: Barnes
+/// The rate is that of tides with a constant phase lag, for a round orbit and no tilt: Barnes
 /// (2017), Celest. Mech. Dyn. Astron. 129, 509, equation 3. The orbit does not change. Moons do not slow their planet here.
+///
+/// Which planets end in the 3:2 resonance is a rule of thumb. In Barnes's model they need an
+/// eccentricity over 0.23, but Mercury has 0.21. Whether a real planet is caught is partly chance.
 pub fn day_length(planet: &mut Planetesimal, primary_mass: &f64, age: &f64) -> f64 {
     planet.resonant_period = false;
     let planet_mass_in_grams = planet.mass * SOLAR_MASS_IN_GRAMS;
@@ -72,33 +76,25 @@ pub fn day_length(planet: &mut Planetesimal, primary_mass: &f64, age: &f64) -> f
         * primary_in_grams.powi(2)
         * radius_in_cm.powi(3)
         / (inertia * planet_mass_in_grams * (planet.a * CM_PER_AU).powi(6));
-    let ang_velocity = base_angular_velocity - slowdown_per_second * age * SECONDS_PER_YEAR;
+    let change = slowdown_per_second * age * SECONDS_PER_YEAR;
 
-    let (stopped, day_in_hours) = match ang_velocity <= 0.0 {
-        true => (true, INCREDIBLY_LARGE_NUMBER),
-        false => (
-            false,
-            RADIANS_PER_ROTATION / (SECONDS_PER_HOUR * ang_velocity),
-        ),
-    };
-
-    if day_in_hours >= year_in_hours || stopped {
-        if planet.e > 0.1 {
-            let spin_resonance_factor = (1.0 - planet.e) / (1.0 + planet.e);
-            planet.resonant_period = true;
-            return spin_resonance_factor * year_in_hours;
-        } else {
-            return year_in_hours;
-        }
+    let resonant = planet.e > 0.1;
+    let turns_per_orbit = if resonant { 1.5 } else { 1.0 };
+    let end_velocity = turns_per_orbit * RADIANS_PER_ROTATION / (SECONDS_PER_HOUR * year_in_hours);
+    let to_go = end_velocity - base_angular_velocity;
+    if change >= to_go.abs() {
+        planet.resonant_period = resonant;
+        return year_in_hours / turns_per_orbit;
     }
-    day_in_hours
+    RADIANS_PER_ROTATION / (SECONDS_PER_HOUR * (base_angular_velocity + change.copysign(to_go)))
 }
 
 /// Angle in degrees between a planet's equator and its orbit, from 0 to 180. Over 90 it turns backwards.
 ///
 /// Large collisions late in formation leave every direction equally likely: Kokubo and Ida (2007), ApJ 671,
-/// 2082, and Miguel and Brunini (2010), MNRAS 406, 1935, for planets of any mass. Tides that lock a
-/// planet also set it upright.
+/// 2082, and Miguel and Brunini (2010), MNRAS 406, 1935, for planets of less than 10 Earths. For
+/// giants it is an extrapolation. That tides which lock a planet, or hold it in a resonance, have also
+/// set it upright is an assumption: it is so for Mercury and the Moon, nearly.
 pub fn axial_tilt(turning_is_set_by_tides: bool, rng: &mut dyn RngCore) -> f64 {
     let tilt = rng.gen_range(-1.0..1.0_f64).acos().to_degrees();
     if turning_is_set_by_tides { 0.0 } else { tilt }
@@ -303,7 +299,7 @@ mod tests {
         let mut mercury = body(0.387, 0.2056, 3.301e26, 2440.0, 5.43, 1.0);
         let (day, locked) = day_and_lock(&mut mercury, 1.0);
         assert!(
-            (57.0..60.0).contains(&(day / HOURS_PER_DAY)),
+            (58.5..58.8).contains(&(day / HOURS_PER_DAY)),
             "{} hours",
             day
         );
@@ -322,6 +318,30 @@ mod tests {
             day
         );
         assert!(locked);
+    }
+
+    /// A body so close that a year is shorter than the day it began with.
+    #[test]
+    fn tides_need_time_to_speed_a_body_up_too() {
+        for e in [0.0, 0.2] {
+            let mut earth = body(0.01, e, EARTH_MASS_IN_GRAMS, 6378.0, EARTH_DENSITY, 1.0);
+            let year = earth.orbital_period_days * HOURS_PER_DAY;
+            let mut after = |years: f64| {
+                let day = day_length(&mut earth, &1.0, &years);
+                (day, earth.resonant_period)
+            };
+            let (first, _) = after(0.0);
+            assert!((15.0..16.0).contains(&first) && first > year, "{first} h");
+            let (soon, resonant) = after(1.0e-3);
+            assert!(soon < first && soon > year && !resonant, "{soon} h");
+            let end = if e > 0.1 { year / 1.5 } else { year };
+            assert_eq!(after(1.0e9), (end, e > 0.1));
+        }
+        // From the other side, at 0.1 AU.
+        let mut earth = body(0.1, 0.0, EARTH_MASS_IN_GRAMS, 6378.0, EARTH_DENSITY, 1.0);
+        let [first, soon, end] = [0.0, 1.0e4, 1.0e9].map(|y| day_length(&mut earth, &1.0, &y));
+        assert!(first < soon && soon < end, "{first} {soon} {end} h");
+        assert!(check_tidal_lock(end, earth.orbital_period_days));
     }
 
     #[test]

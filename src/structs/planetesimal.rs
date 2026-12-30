@@ -427,12 +427,7 @@ impl Planetesimal {
             );
         }
 
-        lose_far_moons(&mut random_planet, stellar_mass);
-        random_planet.derive_planetary_environment(star, stellar_mass, rng);
-
-        for moon in random_planet.moons.iter_mut() {
-            moon.derive_planetary_environment(star, &random_planet.mass, rng);
-        }
+        finish_planet(&mut random_planet, star, rng);
 
         random_planet
     }
