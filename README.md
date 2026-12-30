@@ -37,6 +37,7 @@ request at a time. Replaced so far:
 | Temperature under an atmosphere | Robinson and Catling 2012; Kopparapu et al. 2014 for where oceans boil or freeze |
 | Heat from inside giants | Li et al. 2018 for Jupiter; scaled by mass, which is a rule of thumb |
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
+| How far out a moon can be | Domingos, Winter and Yokoyama 2006 |
 
 | Different from accrete 0.2.3 | |
 |---|---|
