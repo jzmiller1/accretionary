@@ -427,7 +427,7 @@ impl Planetesimal {
             );
         }
 
-        finish_planet(&mut random_planet, star, rng);
+        finish_planet(&mut random_planet, star, rng.next_u64());
 
         random_planet
     }

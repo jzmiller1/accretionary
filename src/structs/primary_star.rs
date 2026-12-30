@@ -69,7 +69,8 @@ impl PrimaryStar {
     }
 
     /// `observed`, with an error for values that are not possible: a mass, luminosity or temperature
-    /// that is not a positive number, or an age that is negative or not a number.
+    /// that is not a positive number, or an age that is negative or not a number. So are values so extreme
+    /// that nothing finite follows from them.
     pub fn try_observed(
         stellar_mass: f64,
         luminosity: Option<f64>,
@@ -102,6 +103,21 @@ impl PrimaryStar {
         let bv_color_index = bv_color_index(stellar_surface_temp);
         let color = bv_to_rgb(bv_color_index);
         let ecosphere = habitable_zone(stellar_luminosity, stellar_surface_temp);
+
+        let derived = [
+            stellar_luminosity,
+            stellar_surface_temp,
+            stellar_radius_au,
+            main_seq_age,
+            ecosphere.0,
+            ecosphere.1,
+        ];
+        if !derived.iter().all(|x| x.is_finite() && *x > 0.0) {
+            return Err(InvalidStar {
+                what: "mass, with this light and temperature,",
+                value: stellar_mass,
+            });
+        }
 
         Ok(Self {
             stellar_mass,
@@ -252,6 +268,27 @@ mod tests {
             (1.0, None, Some(0.0), None, "surface temperature"),
             (0.05, None, None, Some(-1.0e6), "age"),
             (0.05, None, None, Some(nan), "age"),
+            (
+                1.0e200,
+                None,
+                None,
+                None,
+                "mass, with this light and temperature,",
+            ),
+            (
+                1.0e-200,
+                None,
+                None,
+                None,
+                "mass, with this light and temperature,",
+            ),
+            (
+                1.0,
+                Some(1.0e300),
+                None,
+                None,
+                "mass, with this light and temperature,",
+            ),
         ] {
             let error = PrimaryStar::try_observed(mass, light, temp, age).unwrap_err();
             assert_eq!(error.what, what);
