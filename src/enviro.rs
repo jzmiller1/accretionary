@@ -2,7 +2,6 @@ use rand::RngCore;
 
 use crate::consts::*;
 use crate::structs::planetesimal::*;
-use crate::structs::size::solid_radius_km;
 use crate::utils::*;
 
 /// This function, given the orbital radius of a planet in AU, returns the orbital 'zone' of the particle.
@@ -13,63 +12,6 @@ pub fn orbital_zone(luminosity: &f64, distance_to_primary_star: f64) -> i32 {
         return 2;
     }
     3
-}
-
-/// The mass is in units of solar masses, and the density is in units of grams/cc. The radius returned is in units of km.
-pub fn volume_radius(mass: &f64, density: &f64) -> f64 {
-    let volume = mass * SOLAR_MASS_IN_GRAMS / density;
-    ((3.0 * volume) / (4.0 * PI)).powf(0.33) / CM_PER_KM
-}
-
-/// Radius in km of a body of this mass in solar masses. Used while bodies form; a finished giant gets
-/// its radius from `empirical_density`.
-pub fn forming_radius(mass: &f64, giant: &bool, zone: &i32) -> f64 {
-    if *giant {
-        kothari_giant_radius(mass, zone)
-    } else {
-        solid_radius_km(*mass, *zone)
-    }
-}
-
-/// Returns the radius of the planet in kilometers.
-/// The mass passed in is in units of solar masses, the orbital radius in A.U.
-/// This formula is listed as eq.9 in Fogg's article, although some typos crop up in that eq. See "The Internal Constitution of Planets", by Dr. D. S. Kothari, Mon. Not. of the Royal Astronomical Society, vol 96 pp.833-843, 1936 for the derivation. Specifically, this is Kothari's eq.23, which appears on page 840.
-fn kothari_giant_radius(mass: &f64, zone: &i32) -> f64 {
-    let (atomic_weight, atomic_num): (f64, f64) = match zone {
-        1 => (9.5, 4.5),
-        2 => (2.47, 2.0),
-        _ => (7.0, 4.0),
-    };
-
-    let mut temp: f64 = atomic_weight * atomic_num;
-    temp = 2.0 * BETA_20 * SOLAR_MASS_IN_GRAMS.powf(1.0 / 3.0) / (A1_20 * temp.powf(1.0 / 3.0));
-
-    let mut temp2 = A2_20 * atomic_weight.powf(4.0 / 3.0) * SOLAR_MASS_IN_GRAMS.powf(2.0 / 3.0);
-    temp2 *= mass.powf(2.0 / 3.0);
-    temp2 /= A1_20 * atomic_num.powf(2.0);
-    temp2 += 1.0;
-
-    temp /= temp2;
-    temp = (temp * mass.powf(1.0 / 3.0)) / CM_PER_KM;
-    temp /= JIMS_FUDGE;
-
-    temp
-}
-
-/// The mass passed in is in units of solar masses, and the orbital radius is in units of AU. The density is returned in units of grams/cc.
-pub fn empirical_density(
-    mass: &f64,
-    distance_to_primary_star: &f64,
-    ecosphere_radius: &f64,
-    is_gas_giant: &bool,
-) -> f64 {
-    let mut density = (mass * EARTH_MASSES_PER_SOLAR_MASS).powf(1.0 / 8.0);
-    density *= (ecosphere_radius / distance_to_primary_star).powf(0.25);
-
-    match is_gas_giant {
-        true => density * 1.2,
-        false => density * 5.5,
-    }
 }
 
 /// The mass passed in is in units of solar masses, and the equatorial radius is in km. The density is returned in units of grams/cc.
@@ -771,7 +713,6 @@ mod tests {
                     // What a black body at the planet's distance would have.
                     let black = eff_temp(&earth_light, &planet.a, &0.0);
                     for b in std::iter::once(planet).chain(&planet.moons) {
-                        let hot = b.is_gas_giant && planet.a < 0.1 * earth_light;
                         giants += usize::from(b.is_gas_giant);
                         airy += usize::from(!b.is_gas_giant && b.surface_pressure_bar > 0.0);
                         for temp in [
@@ -796,14 +737,9 @@ mod tests {
                         ] {
                             assert!(size > 0.0 && size.is_finite(), "star {}: {:?}", mass, b);
                         }
-                        // The density formula makes giants very close to a bright star too dense.
-                        if b.is_gas_giant && !hot {
-                            assert!(
-                                (0.2..10.0).contains(&b.density),
-                                "star {}: {} g/cc",
-                                mass,
-                                b.density
-                            );
+                        // Heavier bodies than 13 Jupiters are brown dwarfs, or stars, not planets.
+                        if b.is_gas_giant && b.earth_masses < 4000.0 {
+                            assert!((0.2..30.0).contains(&b.density), "star {mass}: {b:?}");
                         }
                         assert!(
                             b.surface_pressure_bar >= 0.0,

@@ -36,15 +36,144 @@ pub fn solid_radius(earth_masses: f64, icy: bool) -> f64 {
     interpolate(radii, earth_masses).exp()
 }
 
+const NAN: f64 = f64::NAN;
+
+/// Masses in Earths of the columns of `GIANTS`.
+const GIANT_MASSES: [f64; 10] = [
+    46.0, 77.0, 129.0, 215.0, 318.0, 464.0, 774.0, 1292.0, 2154.0, 3594.0,
+];
+
+/// Masses in Earths of the heavy core, for the rows of `GIANTS`.
+const CORES: [f64; 4] = [10.0, 25.0, 50.0, 100.0];
+
+/// Radii in Jupiters of giants 4.5 billion years old: for each distance in AU from a star like the Sun,
+/// one row for each core and one column for each mass.
+///
+/// Table 4 of Fortney, Marley and Barnes (2007), ApJ 659, 1661, without its lightest planets and those
+/// without a core. NaN stands for a planet the paper has no model of. The cell for 9.5 AU, a core of
+/// 25 and a mass of 464 Earths is also left out: it is printed as 1.037, larger than the next heavier
+/// planet and out of line with the other cores, so probably a misprint.
+#[rustfmt::skip]
+const GIANTS: [(f64, [[f64; 10]; 4]); 5] = [
+    (0.02, [
+        [1.019, 1.072, 1.123, 1.148, 1.153, 1.157, 1.160, 1.172, 1.160, 1.116],
+        [0.756, 0.928, 1.032, 1.091, 1.116, 1.131, 1.145, 1.163, 1.155, 1.112],
+        [NAN,   0.695, 0.891, 1.004, 1.056, 1.091, 1.121, 1.148, 1.144, 1.106],
+        [NAN,   NAN,   0.613, 0.841, 0.944, 1.011, 1.076, 1.118, 1.125, 1.095],
+    ]),
+    (0.045, [
+        [0.878, 0.964, 1.029, 1.069, 1.083, 1.092, 1.104, 1.112, 1.095, 1.050],
+        [0.686, 0.846, 0.952, 1.019, 1.050, 1.069, 1.090, 1.104, 1.090, 1.047],
+        [NAN,   0.648, 0.831, 0.942, 0.996, 1.033, 1.068, 1.090, 1.081, 1.042],
+        [NAN,   NAN,   0.587, 0.798, 0.896, 0.961, 1.026, 1.062, 1.063, 1.032],
+    ]),
+    (0.1, [
+        [0.858, 0.942, 1.008, 1.051, 1.067, 1.077, 1.090, 1.098, 1.080, 1.036],
+        [0.675, 0.829, 0.934, 1.002, 1.034, 1.054, 1.077, 1.090, 1.075, 1.033],
+        [NAN,   0.639, 0.817, 0.928, 0.982, 1.019, 1.055, 1.076, 1.066, 1.027],
+        [NAN,   NAN,   0.582, 0.788, 0.884, 0.949, 1.014, 1.049, 1.049, 1.018],
+    ]),
+    (1.0, [
+        [0.845, 0.931, 0.997, 1.041, 1.058, 1.068, 1.082, 1.090, 1.072, 1.028],
+        [0.666, 0.820, 0.924, 0.993, 1.026, 1.046, 1.069, 1.082, 1.067, 1.025],
+        [NAN,   0.633, 0.810, 0.920, 0.974, 1.011, 1.048, 1.068, 1.058, 1.020],
+        [NAN,   NAN,   0.578, 0.782, 0.878, 0.942, 1.007, 1.041, 1.041, 1.010],
+    ]),
+    (9.5, [
+        [0.759, 0.844, 0.911, 0.966, 0.999, 1.024, 1.048, 1.057, 1.052, 1.021],
+        [0.611, 0.750, 0.849, 0.926, 0.972, NAN,   1.035, 1.050, 1.047, 1.018],
+        [NAN,   0.594, 0.754, 0.865, 0.926, 0.973, 1.015, 1.037, 1.039, 1.013],
+        [NAN,   NAN,   0.558, 0.746, 0.842, 0.911, 0.976, 1.012, 1.023, 1.004],
+    ]),
+];
+
+/// Jupiter's equatorial radius in Earth's.
+const JUPITER_RADIUS: f64 = 11.209;
+
+/// Jupiter's mass in Earths.
+const JUPITER_MASS: f64 = 317.8;
+
+/// Up to this mass in Earths a planet with gas follows the sizes of observed small planets.
+const HEAVIEST_NEPTUNE: f64 = 17.0;
+
+/// Mass in Earths of the heavy elements in a giant planet of this mass in Earths.
+///
+/// Thorngren et al. (2016), ApJ 831, 64, fitted to 47 planets of more than 20 Earths. Real planets
+/// scatter about it by a factor of 1.8, which is not modelled.
+fn heavy_elements(earth_masses: f64) -> f64 {
+    57.9 * (earth_masses / JUPITER_MASS).powf(0.61)
+}
+
+/// Radius in Earths of a giant of at least 46 Earth masses.
+fn giant_radius(earth_masses: f64, sunlight_distance: f64) -> f64 {
+    let core = heavy_elements(earth_masses).clamp(CORES[0], CORES[3]);
+    let at = |rows: &[[f64; 10]; 4]| {
+        let by_core = CORES.iter().zip(rows).filter_map(|(&c, row)| {
+            let known = GIANT_MASSES
+                .into_iter()
+                .zip(*row)
+                .filter(|(_, r)| !r.is_nan());
+            // A core too heavy for this planet has no models near its mass.
+            (known.clone().next()?.0 <= earth_masses).then(|| {
+                // Beyond the heaviest model the radius hardly changes.
+                (c, interpolate(known, earth_masses.min(GIANT_MASSES[9])))
+            })
+        });
+        interpolate(by_core, core)
+    };
+    let distance = sunlight_distance.clamp(GIANTS[0].0, GIANTS[4].0);
+    interpolate(GIANTS.iter().map(|(d, rows)| (*d, at(rows))), distance) * JUPITER_RADIUS
+}
+
+/// Radius in Earths of a planet with an envelope of hydrogen and helium.
+///
+/// `sunlight_distance` is where a planet of the Sun gets as much light, in AU. From 46 Earths up the
+/// radius is that of a giant 4.5 billion years old. Young giants are up to 10% larger.
+///
+/// Up to 17 Earths it follows the planets observed by Müller et al. (2024), A&A 686, A296, equation 5,
+/// but is never smaller than the body would be without gas. Between 17 and 46 Earths the two are
+/// joined by a straight line in logarithms, which is this crate's choice.
+pub fn gas_radius(earth_masses: f64, sunlight_distance: f64, icy: bool) -> f64 {
+    let neptune = |m: f64| {
+        let observed = if m < 4.37 {
+            1.02 * m.powf(0.27)
+        } else {
+            0.56 * m.powf(0.67)
+        };
+        observed.max(solid_radius(m, icy))
+    };
+    if earth_masses <= HEAVIEST_NEPTUNE {
+        neptune(earth_masses)
+    } else if earth_masses >= GIANT_MASSES[0] {
+        giant_radius(earth_masses, sunlight_distance)
+    } else {
+        let ends = [
+            (HEAVIEST_NEPTUNE, neptune(HEAVIEST_NEPTUNE).ln()),
+            (
+                GIANT_MASSES[0],
+                giant_radius(GIANT_MASSES[0], sunlight_distance).ln(),
+            ),
+        ];
+        interpolate(ends.into_iter(), earth_masses).exp()
+    }
+}
+
 /// Bodies that formed beyond the snow line, in Dole's second and third zones, hold ice.
 fn holds_ice(orbit_zone: i32) -> bool {
     orbit_zone > 1
 }
 
-/// Radius in km of a solid body of this mass in solar masses.
-pub fn solid_radius_km(mass: f64, orbit_zone: i32) -> f64 {
+/// Radius in km of a body of this mass in solar masses, `distance` AU from a star of this luminosity
+/// in solar units.
+pub fn radius_km(mass: f64, giant: bool, orbit_zone: i32, distance: f64, luminosity: f64) -> f64 {
     let earth_masses = mass * EARTH_MASSES_PER_SOLAR_MASS;
-    solid_radius(earth_masses, holds_ice(orbit_zone)) * EARTH_RADIUS_IN_KM
+    let icy = holds_ice(orbit_zone);
+    let radius = if giant {
+        gas_radius(earth_masses, distance / luminosity.sqrt(), icy)
+    } else {
+        solid_radius(earth_masses, icy)
+    };
+    radius * EARTH_RADIUS_IN_KM
 }
 
 #[cfg(test)]
@@ -99,5 +228,45 @@ mod tests {
                 mass *= 1.03;
             }
         }
+    }
+
+    #[test]
+    fn giants_are_as_large_as_the_real_ones() {
+        // Mean radii in Earths. Jupiter comes out 6% too small, because it has about half the heavy
+        // elements of the average exoplanet of its mass. Uranus, at 14.5 Earths, comes out 15% too small.
+        for (name, mass, distance, radius) in [
+            ("Jupiter", 317.8, 5.2, 10.97),
+            ("Saturn", 95.2, 9.58, 9.14),
+            ("Neptune", 17.15, 30.07, 3.86),
+        ] {
+            let ours = gas_radius(mass, distance, true);
+            assert!((ours / radius - 1.0).abs() < 0.07, "{name}: {ours}");
+        }
+    }
+
+    #[test]
+    fn sizes_of_giants_have_no_jumps() {
+        for distance in [0.001, 0.02, 0.07, 0.5, 5.0, 40.0] {
+            let mut mass = 0.5;
+            let mut last = gas_radius(mass, distance, true);
+            while mass < 9000.0 {
+                mass *= 1.005;
+                let now = gas_radius(mass, distance, true);
+                assert!(
+                    (now / last - 1.0).abs() < 0.03,
+                    "{distance} AU, {mass}: {last} to {now}"
+                );
+                assert!(
+                    now >= solid_radius(mass, true),
+                    "{distance} AU, {mass}: {now}"
+                );
+                last = now;
+            }
+        }
+    }
+
+    #[test]
+    fn heat_swells_giants() {
+        assert!(gas_radius(318.0, 0.02, false) > 1.1 * gas_radius(318.0, 9.5, false));
     }
 }

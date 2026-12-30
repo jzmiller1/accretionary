@@ -154,19 +154,11 @@ pub const SULPHUR_TRIOXIDE: f64 = 80.1; /* SO3 */
 pub const KRYPTON: f64 = 83.8; /* Kr */
 pub const XENON: f64 = 131.3; /* Xe */
 
-/// The following defines are used in the kothari_radius function
-/// All units are in cgs system ie: cm, g, dynes, etc.
-pub const A1_20: f64 = 6.485E12;
-pub const A2_20: f64 = 4.0032E-8;
-pub const BETA_20: f64 = 5.71E12;
-
 /// The following defines are used in determining the fraction of a planet covered with clouds in function cloud_fraction in file
 /// grams
 pub const Q1_36: f64 = 1.258E19;
 /// 1/Kelvin
 pub const Q2_36: f64 = 0.0698;
-
-pub const JIMS_FUDGE: f64 = 1.004;
 
 /// Atomic numbers, for use in ChemTable indexes
 pub const AN_H: f64 = 1.0;

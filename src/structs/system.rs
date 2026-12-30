@@ -119,7 +119,13 @@ impl System {
                     p.is_dwarf_planet = true;
                 }
                 p.orbit_zone = orbital_zone(stellar_luminosity, p.distance_to_primary_star);
-                p.radius = forming_radius(&p.mass, &p.is_gas_giant, &p.orbit_zone);
+                p.radius = size::radius_km(
+                    p.mass,
+                    p.is_gas_giant,
+                    p.orbit_zone,
+                    p.a,
+                    *stellar_luminosity,
+                );
 
                 p.event("planetesimal_updated", events_log.as_deref_mut());
 
@@ -241,7 +247,12 @@ pub fn planetesimals_intersect(
 ) {
     // Moon is not likely to capture other moon in a presence of planet
     if p.is_moon {
-        *prev_p = coalesce_two_planets(prev_p, p, events_log.as_deref_mut());
+        *prev_p = coalesce_two_planets(
+            prev_p,
+            p,
+            primary_star_luminosity,
+            events_log.as_deref_mut(),
+        );
     } else {
         // Compute roche_limit from scalars — avoids deep-cloning both bodies
         // (each carries Vec<Planetesimal> moons + Vec<Ring> rings) just to read
@@ -256,7 +267,12 @@ pub fn planetesimals_intersect(
         let roche_limit = roche_limit_au(&larger_mass, &smaller_mass, &smaller_radius);
         // Planetesimals collide or one capture another as moon
         if (prev_p.a - p.a).abs() <= roche_limit * 2.0 {
-            *prev_p = coalesce_two_planets(prev_p, p, events_log.as_deref_mut());
+            *prev_p = coalesce_two_planets(
+                prev_p,
+                p,
+                primary_star_luminosity,
+                events_log.as_deref_mut(),
+            );
         } else {
             // Ensure prev_p holds the larger body before capture_moon. Use
             // `>=` to preserve the original tiebreak (p wins on equal mass).
@@ -320,6 +336,7 @@ fn check_orbits_intersect(
 fn coalesce_two_planets(
     a: &Planetesimal,
     b: &Planetesimal,
+    stellar_luminosity: &f64,
     events_log: Option<&mut AccreteEvents>,
 ) -> Planetesimal {
     let new_mass = a.mass + b.mass;
@@ -336,10 +353,13 @@ fn coalesce_two_planets(
     coalesced.e = new_eccn;
     coalesced.b = semi_minor_axis(new_axis, new_eccn);
     coalesced.is_gas_giant = a.is_gas_giant || b.is_gas_giant;
-    coalesced.radius = forming_radius(
-        &coalesced.mass,
-        &coalesced.is_gas_giant,
-        &coalesced.orbit_zone,
+    coalesced.radius = size::radius_km(
+        coalesced.mass,
+        coalesced.is_gas_giant,
+        coalesced.orbit_zone,
+        // Only giants need it, and no moon is one.
+        coalesced.a,
+        *stellar_luminosity,
     );
     coalesced.has_collision = true;
 
