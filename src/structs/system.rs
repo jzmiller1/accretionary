@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct System {
     pub primary_star: PrimaryStar,
+    /// None that the star has swallowed, so there can be none at all.
     pub planets: Vec<Planetesimal>,
     pub cloud_eccentricity: f64,
     pub dust_density_coeff: f64,
@@ -189,9 +190,17 @@ impl System {
         }
     }
 
+    /// Works out the environment of every planet in the light the star has now. Those it has swallowed are
+    /// taken away, with their moons and rings.
+    ///
+    /// Swallowed are those whose orbit reaches the surface the star has now. How orbits change as a star ages is
+    /// left out. More planets can be lost, to the star's tides or to a larger size it had before: Villaver
+    /// et al. (2014), ApJ 794, 3. Others can escape, because orbits widen as the star loses mass.
     pub fn process_planets(&mut self, rng: &mut dyn RngCore) {
         let star = &self.primary_star;
         let seed = rng.next_u64();
+        self.planets
+            .retain(|planet| perihelion_distance(&planet.a, &planet.e) > star.stellar_radius_au);
         for planet in self.planets.iter_mut() {
             finish_planet(planet, star, seed);
         }
@@ -581,6 +590,82 @@ mod tests {
             (radius, neighbor.mass, neighbor.moons.len())
         });
         assert_eq!(next_encounter[0], next_encounter[1]);
+    }
+
+    #[test]
+    fn a_red_giant_swallows_the_planets_it_reaches() {
+        // An example, not a model of the Sun: that will be about 1.2 AU in radius, by Schröder and Smith
+        // (2008), MNRAS 386, 155, table 1.
+        let of = |seed, light, temp| {
+            let mut accrete = crate::Accrete::new(seed);
+            accrete.stellar_mass = 1.0;
+            accrete.stellar_luminosity = Some(light);
+            accrete.stellar_surface_temp = Some(temp);
+            accrete.planetary_system()
+        };
+        // In 168 a planet swells into its ring in the giant's light, which adds to its mass.
+        for seed in [0, 168] {
+            let (young, giant) = (of(seed, 1.0, 5772.0), of(seed, 2500.0, 3500.0));
+            let radius = giant.primary_star.stellar_radius_au;
+            assert!((0.63..0.64).contains(&radius), "{radius}");
+            let mut left = young.planets.clone();
+            left.retain(|p| p.a * (1.0 - p.e) > radius);
+            assert!(!left.is_empty() && left.len() < young.planets.len());
+            assert_eq!(left.len(), giant.planets.len());
+            for (before, after) in left.iter().zip(&giant.planets) {
+                assert_eq!(
+                    (&before.id, before.a, before.e),
+                    (&after.id, after.a, after.e)
+                );
+                let [was, is] = [before, after]
+                    .map(|p| p.mass + p.rings.iter().map(|ring| ring.mass).sum::<f64>());
+                assert!((is / was - 1.0).abs() < 1.0e-12, "{}", before.id);
+            }
+        }
+    }
+
+    #[test]
+    fn a_planet_that_touches_the_surface_is_swallowed() {
+        let mut system = crate::Accrete::new(1).planetary_system();
+        let surface = system.primary_star.stellar_radius_au;
+        let touching = body(surface, 3.0e-6, 6371.0);
+        let above = body(surface * (1.0 + 1.0e-9), 3.0e-6, 6371.0);
+        system.planets = vec![touching, above.clone()];
+        system.process_planets(&mut ChaCha8Rng::seed_from_u64(7));
+        assert_eq!(system.planets.len(), 1);
+        assert_eq!(system.planets[0].a, above.a);
+    }
+
+    #[test]
+    fn a_star_can_swallow_every_planet() {
+        let mut accrete = crate::Accrete::new(0);
+        accrete.stellar_luminosity = Some(1.0e9);
+        accrete.stellar_surface_temp = Some(3000.0);
+        accrete.events_log = Some(vec![]);
+        let system = accrete.planetary_system();
+        assert!(system.primary_star.stellar_radius_au > system.planetesimal_outer_bound);
+        assert_eq!(system.planets, []);
+    }
+
+    #[test]
+    fn an_orbit_that_dips_into_the_star_is_swallowed_and_changes_no_other_planet() {
+        let start = crate::Accrete::new(1).planetary_system();
+        let mut with_more = start.clone();
+        let surface = start.primary_star.stellar_radius_au;
+        let extra = |a: f64, e: f64| {
+            let mut planet = body(a, 3.0e-6, 6371.0);
+            (planet.id, planet.e) = (format!("extra {e}"), e);
+            planet
+        };
+        with_more.planets.insert(0, extra(10.0 * surface, 0.95));
+        with_more.planets.insert(0, extra(10.0 * surface, 0.8));
+        let finish = |mut system: System| {
+            system.process_planets(&mut ChaCha8Rng::seed_from_u64(7));
+            system.planets
+        };
+        let (planets, mut more) = (finish(start), finish(with_more));
+        assert_eq!(more.remove(0).id, "extra 0.8");
+        assert_eq!(more, planets);
     }
 
     #[test]

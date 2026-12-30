@@ -156,7 +156,7 @@ impl Accrete {
         planetary_system
     }
 
-    /// Generate planet.
+    /// Generate planet. It is made even where the star has swallowed all planets: `planetary_system` leaves those out.
     pub fn planet(&mut self) -> Planetesimal {
         let star = self.star();
         let Accrete {
