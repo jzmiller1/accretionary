@@ -180,15 +180,11 @@ pub fn get_earth_mass(mass: f64) -> f64 {
 ///
 /// Bare rock at the inner edge of orbital zone 2 is about 137 K, cold enough for ice to last in a vacuum. Bodies from there outwards that formed with ice keep it on the surface; the rest are bare rock.
 pub fn airless_surface_temp(planet: &mut Planetesimal, luminosity: &f64, star_distance: &f64) {
-    let icy = planet.has_icy_surface();
+    let ice = planet.surface_ice();
     planet.hydrosphere = 0.0;
     planet.cloud_cover = 0.0;
-    planet.ice_cover = if icy { 1.0 } else { 0.0 };
-    planet.albedo = if icy {
-        AIRLESS_ICE_ALBEDO
-    } else {
-        AIRLESS_ROCKY_ALBEDO
-    };
+    planet.ice_cover = ice;
+    planet.albedo = AIRLESS_ROCKY_ALBEDO + (AIRLESS_ICE_ALBEDO - AIRLESS_ROCKY_ALBEDO) * ice;
     planet.surface_temp_kelvin = eff_temp(&luminosity.sqrt(), star_distance, &planet.albedo);
 }
 

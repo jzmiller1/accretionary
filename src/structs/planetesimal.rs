@@ -270,7 +270,11 @@ impl Planetesimal {
                 distance: star_distance,
                 luminosity: *stellar_luminosity,
                 star_temp: *stellar_surface_temp,
-                icy: self.has_icy_surface(),
+                ice: self.surface_ice(),
+                nitrogen: climate::nitrogen_from_ice(
+                    eff_temp(&star.formation_luminosity().sqrt(), &star_distance, &0.0),
+                    self.ice_share,
+                ),
             }
             .climate(rng);
             if has_air && climate.pressure_bar >= THINNEST_AIR {
@@ -311,9 +315,14 @@ impl Planetesimal {
         self.magnetosphere = self.is_gas_giant || self.tectonic_activity;
     }
 
-    /// Whether ice lasts on the surface: the body formed with some, and is where it does not melt.
-    pub fn has_icy_surface(&self) -> bool {
-        self.ice_share > 0.0 && self.orbit_zone > 1
+    /// Share of the surface under ice the body formed with. None lasts inside the snow line. Beyond it, bodies
+    /// of half ice are covered, and others in proportion, which is a rule of thumb.
+    pub fn surface_ice(&self) -> f64 {
+        if self.orbit_zone > 1 {
+            (self.ice_share / size::ICE_BEYOND_SNOW_LINE).min(1.0)
+        } else {
+            0.0
+        }
     }
 
     /// A small body on an orbit between these bounds, made of what is found there.

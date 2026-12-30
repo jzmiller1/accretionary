@@ -28,7 +28,7 @@ request at a time. Replaced so far:
 
 | What | Source |
 |---|---|
-| Light and size of stars and brown dwarfs | Pecaut and Mamajek 2013 (table version 2022.04.16); Burrows et al. 2001 |
+| Light and size of stars and brown dwarfs | Pecaut and Mamajek 2013 (table version 2022.04.16); Burrows et al. 2001; Baraffe et al. 2015 for young small ones |
 | Habitable zone | Kopparapu et al. 2014 |
 | Size of solid bodies | Fortney, Marley and Barnes 2007, table 1 |
 | Size of giants | Fortney, Marley and Barnes 2007, table 4; Thorngren et al. 2016 for their cores |

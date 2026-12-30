@@ -175,7 +175,9 @@ pub fn gas_radius(earth_masses: f64, sunlight_distance: f64, ice: f64) -> f64 {
         };
         observed.max(solid_radius(m, ice))
     };
-    let star = |m: f64| main_sequence::radius_au(m / EARTH_MASSES_PER_SOLAR_MASS) * EARTHS_PER_AU;
+    let star = |m: f64| {
+        main_sequence::radius_au(m / EARTH_MASSES_PER_SOLAR_MASS, MAX_SYSTEM_AGE) * EARTHS_PER_AU
+    };
     let lightest_star = main_sequence::LIGHTEST_STAR * EARTH_MASSES_PER_SOLAR_MASS;
     let heaviest_giant = GIANT_MASSES[9];
     if earth_masses <= HEAVIEST_NEPTUNE {

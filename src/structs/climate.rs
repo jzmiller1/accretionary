@@ -7,6 +7,7 @@
 use crate::consts::SIGMA;
 use crate::enviro::{eff_temp, ice_fraction};
 use crate::structs::habitable_zone::{maximum_greenhouse_flux, runaway_greenhouse_flux};
+use crate::structs::size::ICE_BEYOND_SNOW_LINE;
 use rand::{Rng, RngCore};
 use std::f64::consts::TAU;
 
@@ -60,9 +61,17 @@ const ICY: f64 = 76.0;
 /// for Earth give Mars its 0.006 bar.
 const SMALL_WORLD_LOSS: f64 = 1.42;
 
-/// Black bodies colder than this, in K, had ices that held nitrogen. Between Jupiter, whose large moons
-/// have no air, and Saturn, where Titan has.
-const NITROGEN_ICE: f64 = 100.0;
+/// Temperatures in K of black bodies whose ices held no nitrogen, and as much as Titan's. Jupiter's large
+/// moons, at 122 K, have no air; Titan, at 90 K, has. The straight line between them is a rule of thumb.
+const NITROGEN_ICE: (f64, f64) = (120.0, 90.0);
+
+/// How much nitrogen a body got with its ice, where Titan is 1. It depends on where the body formed, as
+/// the temperature of a black body there, and on its share of ice.
+pub fn nitrogen_from_ice(formation_temp: f64, ice_share: f64) -> f64 {
+    let (none, all) = NITROGEN_ICE;
+    let held = ((none - formation_temp) / (none - all)).clamp(0.0, 1.0);
+    held * ice_share / ICE_BEYOND_SNOW_LINE
+}
 
 /// Spread of the amounts of gas and water between worlds, as a standard deviation in natural logarithm:
 /// about a factor of two.
@@ -117,10 +126,14 @@ fn surface_warming(optical_depth: f64, mixing: f64) -> f64 {
     ((1.0 + top) / 2.0 * (ground / top).powf(mixing)).powf(0.25)
 }
 
-/// Pressure in bar of the vapor over nitrogen ice. Clausius-Clapeyron through the triple point (63.15 K,
-/// 0.125 bar) and Pluto (37 K, 11 microbar).
+/// Above this, in K, nitrogen cannot be liquid.
+const NITROGEN_CRITICAL: f64 = 126.2;
+
+/// Pressure in bar of the vapor over nitrogen, frozen or liquid. Clausius-Clapeyron through the triple point
+/// (63.15 K, 0.125 bar) and Pluto (37 K, 11 microbar), or the boiling point (77.36 K, 1.013 bar).
 fn nitrogen_vapor(temp: f64) -> f64 {
-    0.125 * (834.0 * (1.0 / 63.15 - 1.0 / temp)).exp()
+    let heat = if temp < 63.15 { 834.0 } else { 719.0 };
+    0.125 * (heat * (1.0 / 63.15 - 1.0 / temp)).exp()
 }
 
 /// A factor drawn from a log-normal distribution, 1 in the middle.
@@ -153,8 +166,10 @@ pub struct World {
     pub distance: f64,
     pub luminosity: f64,
     pub star_temp: f64,
-    /// Whether it lies where bodies formed with ice.
-    pub icy: bool,
+    /// Share of the surface under ice that it formed with.
+    pub ice: f64,
+    /// Nitrogen that came with the ice: see `nitrogen_from_ice`.
+    pub nitrogen: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -232,12 +247,11 @@ impl World {
 
         // Too cold for seas, or too small to recycle its carbon: nitrogen, with the rest frozen out.
         let equilibrium = self.equilibrium_temp(BARE_ALBEDO);
-        let mut pressure_bar = if self.icy && self.equilibrium_temp(0.0) < NITROGEN_ICE {
-            ICY * self.gravity.powi(2)
-        } else {
-            self.gas(LOCKED)
-        } * gas_scatter;
-        if equilibrium < 63.15 {
+        let from_ice = ICY * self.gravity.powi(2) * self.nitrogen;
+        let mut pressure_bar = (self.gas(LOCKED) + from_ice) * gas_scatter;
+        if equilibrium < NITROGEN_CRITICAL {
+            // The rest is frozen or liquid. Air this thick warms the ground, and could keep more of it up,
+            // but it would first have to be there: this is a world that began cold.
             pressure_bar = pressure_bar.min(nitrogen_vapor(equilibrium));
         }
         let depth = EARTH_DEPTH * pressure_bar.powi(2);
@@ -253,7 +267,7 @@ impl World {
             temp_kelvin,
             albedo: BARE_ALBEDO,
             water: 0.0,
-            ice: if self.icy { 1.0 } else { sea },
+            ice: self.ice + (1.0 - self.ice) * sea,
             clouds: 0.0,
             runaway: false,
         }
@@ -273,7 +287,8 @@ mod tests {
             distance,
             luminosity: 1.0,
             star_temp: 5772.0,
-            icy,
+            ice: if icy { 1.0 } else { 0.0 },
+            nitrogen: nitrogen_from_ice(278.8 / distance.sqrt(), if icy { 0.5 } else { 0.0 }),
         }
     }
 
@@ -313,6 +328,60 @@ mod tests {
         // Pluto's nitrogen is frozen: 11 microbar.
         let pluto = world(0.0022, 0.063, 39.5, true);
         assert!(usual(pluto, |c| c.pressure_bar) < 1.0e-3);
+    }
+
+    #[test]
+    fn nitrogen_boils_where_it_does() {
+        for (kelvin, bar) in [
+            (37.0, 1.1e-5),
+            (63.15, 0.125),
+            (77.36, 1.013),
+            (94.0, 4.9),
+            (120.0, 25.1),
+        ] {
+            let ours = nitrogen_vapor(kelvin);
+            assert!((ours / bar - 1.0).abs() < 0.12, "{kelvin} K: {ours}");
+        }
+    }
+
+    /// Moved outward a fiftieth of an AU at a time, past where nitrogen came with the ice (from 5.4 AU)
+    /// and where it freezes (16.9 AU).
+    #[test]
+    fn cold_worlds_change_little_from_one_orbit_to_the_next() {
+        for (mass, gravity) in [
+            (0.0225, 0.138),
+            (0.1, 0.36),
+            (0.7, 0.88),
+            (2.0, 0.9),
+            (5.0, 1.3),
+        ] {
+            for seed in 0..6 {
+                let at = |step: u32| {
+                    let here = world(mass, gravity, 4.1 + 0.02 * f64::from(step), true);
+                    here.climate(&mut ChaCha8Rng::seed_from_u64(seed))
+                };
+                let mut last = at(0);
+                for step in 1..1000 {
+                    let now = at(step);
+                    let change = (now.temp_kelvin - last.temp_kelvin).abs();
+                    assert!(change < 15.0, "{mass} {step}: {last:?} {now:?}");
+                    last = now;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_trace_of_ice_brings_a_trace_of_nitrogen() {
+        let with = |ice: f64| {
+            let mut here = world(0.1, 0.4, 10.0, false);
+            (here.ice, here.nitrogen) = (2.0 * ice, nitrogen_from_ice(88.0, ice));
+            here.climate(&mut ChaCha8Rng::seed_from_u64(1))
+        };
+        let (none, trace, some) = (with(0.0), with(1.0e-12), with(0.25));
+        assert!((trace.pressure_bar / none.pressure_bar - 1.0).abs() < 1.0e-6);
+        assert!((trace.temp_kelvin - none.temp_kelvin).abs() < 1.0e-6);
+        assert!(some.pressure_bar > 10.0 * none.pressure_bar);
     }
 
     #[test]
