@@ -5,7 +5,8 @@ use crate::structs::*;
 use crate::utils::*;
 
 use rand::distributions::Alphanumeric;
-use rand::{Rng, RngCore};
+use rand::{Rng, RngCore, SeedableRng};
+use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
 // http://orbitsimulator.com/formulas/
@@ -35,6 +36,7 @@ pub struct Planetesimal {
     pub earth_radii: f64,
     // density, g/cc
     pub density: f64,
+    /// Tides ended with the body turning 1.5, 2 or 2.5 times per orbit, as Mercury does 1.5 times.
     pub resonant_period: bool,
     // units of degrees
     pub axial_tilt: f64,
@@ -234,9 +236,13 @@ impl Planetesimal {
         );
         self.density = volume_density(&self.mass, &self.radius);
         self.orbital_period_days = period(&self.a, &self.mass, primary_mass);
-        self.day_hours = day_length(self, primary_mass, age);
+        // Whether it is caught comes from a generator of its own, seeded with the number for the tilt. One follows from the
+        // other, but with no pattern between them, and what is drawn after them stays the same.
+        let tilt_luck: f64 = rng.gen_range(0.0..1.0);
+        let caught_luck = ChaCha8Rng::seed_from_u64(tilt_luck.to_bits()).gen_range(0.0..1.0);
+        self.day_hours = day_length(self, primary_mass, age, caught_luck);
         let locked = check_tidal_lock(self.day_hours, self.orbital_period_days);
-        self.axial_tilt = axial_tilt(locked || self.resonant_period, rng);
+        self.axial_tilt = axial_tilt(locked || self.resonant_period, tilt_luck);
         self.escape_velocity = escape_vel(&self.mass, &self.radius);
         self.surface_accel = acceleration(&self.mass, &self.radius);
         self.rms_velocity = rms_vel(
