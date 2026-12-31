@@ -323,6 +323,23 @@ impl Planetesimal {
         self.magnetosphere = self.is_gas_giant || self.tectonic_activity;
     }
 
+    /// Moves a planet out for the mass its star has lost since the planet formed.
+    ///
+    /// Where mass is lost evenly in all directions and slowly next to the planet's year, the orbit's size times the mass of star and
+    /// planet together stays the same, and so does its eccentricity: Hadjidemetriou (1963), Icarus 2, 440, and Veras et al. (2011),
+    /// MNRAS 417, 2104. They find that for most stars only bodies beyond a few hundred AU stray far from it. No
+    /// planet here forms that far out. The faster a star loses its mass, the nearer in that begins. Tides that pull planets
+    /// near a giant in, and gas and heat that wear them away, are left out.
+    pub(crate) fn widen_orbit(&mut self, star: &PrimaryStar) {
+        let wider = (star.initial_mass + self.mass) / (star.stellar_mass + self.mass);
+        self.a *= wider;
+        self.b *= wider;
+        self.distance_to_primary_star = self.a;
+        for moon in &mut self.moons {
+            moon.distance_to_primary_star = self.a;
+        }
+    }
+
     /// Makes the body of what is found on its orbit, in the light its star had when planets formed.
     pub(crate) fn take_up_ice(&mut self, formation_luminosity: &f64) {
         self.orbit_zone = orbital_zone(formation_luminosity, self.a);
@@ -368,7 +385,7 @@ impl Planetesimal {
         rng: &mut dyn RngCore,
         mut events_log: Option<&mut AccreteEvents>,
     ) -> Planetesimal {
-        let stellar_mass = &star.stellar_mass;
+        let stellar_mass = &star.initial_mass;
         let formation_luminosity = &star.formation_luminosity();
 
         let mut is_gas_giant = false;
@@ -455,6 +472,7 @@ impl Planetesimal {
         }
 
         spread_rings(&mut random_planet, star.age);
+        random_planet.widen_orbit(star);
         finish_planet(&mut random_planet, star, rng.next_u64());
 
         random_planet

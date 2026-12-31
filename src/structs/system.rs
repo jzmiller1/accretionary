@@ -35,7 +35,7 @@ impl System {
         cloud_eccentricity: f64,
         b: f64,
     ) -> Self {
-        let stellar_mass = primary_star.stellar_mass;
+        let stellar_mass = primary_star.initial_mass;
         let planetesimal_inner_bound = innermost_planet(&stellar_mass);
         let planetesimal_outer_bound = outermost_planet(&stellar_mass);
         let inner_dust = 0.0;
@@ -77,7 +77,7 @@ impl System {
             dust_left,
             ..
         } = self;
-        let stellar_mass = &primary_star.stellar_mass;
+        let stellar_mass = &primary_star.initial_mass;
         let stellar_luminosity = &primary_star.formation_luminosity();
 
         while *dust_left {
@@ -183,29 +183,30 @@ impl System {
                 &mut outer_body,
                 p,
                 formation_luminosity,
-                &primary_star.stellar_mass,
+                &primary_star.initial_mass,
                 rng,
                 events_log.as_deref_mut(),
             );
         }
     }
 
-    /// Lets the time since the planets formed pass, from their formation to the age of the star: rings spread.
+    /// Lets the time since the planets formed pass, from their formation to the age of the star: rings spread, and
+    /// orbits widen for the mass it has lost. Rings go first, because what falls from them adds to the planet's mass.
     ///
     /// For once, between `post_accretion` and `process_planets`. A second time ages them again.
     pub fn grow_old(&mut self) {
         for planet in &mut self.planets {
             spread_rings(planet, self.primary_star.age);
+            planet.widen_orbit(&self.primary_star);
         }
     }
 
     /// Works out the environment of every planet in the light the star has now. It can be done again, and
-    /// then moves no orbit or ring: `grow_old` does that. Those it has swallowed are
-    /// taken away, with their moons and rings.
+    /// then moves no orbit or ring: `grow_old` does that. Those it has swallowed are taken away, with their moons and rings.
     ///
-    /// Swallowed are those whose orbit reaches the surface the star has now. How orbits change as a star ages is
-    /// left out. More planets can be lost, to the star's tides or to a larger size it had before: Villaver
-    /// et al. (2014), ApJ 794, 3. Others can escape, because orbits widen as the star loses mass.
+    /// Swallowed are those whose orbit now reaches the surface the star has now. More planets can be lost, to the
+    /// star's tides or to a larger size it had before: Villaver et al. (2014), ApJ 794, 3. A star that shrank
+    /// again, such as a white dwarf, therefore keeps planets here that it would have swallowed.
     pub fn process_planets(&mut self, rng: &mut dyn RngCore) {
         let star = &self.primary_star;
         let seed = rng.next_u64();
@@ -634,6 +635,77 @@ mod tests {
                 assert!((is / was - 1.0).abs() < 1.0e-12, "{}", before.id);
             }
         }
+    }
+
+    /// Schröder and Smith (2008), MNRAS 386, 155: the Sun will lose 0.332 of its mass as a giant, and the
+    /// Earth's orbit, but for tides, will grow in inverse proportion to what is left.
+    #[test]
+    fn the_earth_moves_out_as_far_as_others_find() {
+        let sun = PrimaryStar::observed(0.668, Some(2730.0), Some(2602.0), Some(1.217e10))
+            .with_initial_mass(1.0)
+            .unwrap();
+        let mut earth = body(1.0, 3.0e-6, 6371.0);
+        earth.e = 0.0167;
+        earth.widen_orbit(&sun);
+        assert!((1.49..1.51).contains(&earth.a), "{} AU", earth.a);
+        assert_eq!((earth.e, earth.distance_to_primary_star), (0.0167, earth.a));
+    }
+
+    #[test]
+    fn planets_of_an_old_star_are_those_of_the_star_it_was() {
+        for seed in 0..10 {
+            let of = |mass, initial| {
+                let mut accrete = crate::Accrete::new(seed);
+                accrete.stellar_mass = mass;
+                accrete.stellar_initial_mass = initial;
+                accrete.stellar_age = Some(1.1e10);
+                accrete.stellar_luminosity = Some(0.01);
+                accrete.stellar_surface_temp = Some(8000.0);
+                accrete.planetary_system().planets
+            };
+            let (before, after) = (of(2.0, None), of(0.5, Some(2.0)));
+            assert_eq!(before.len(), after.len());
+            for (before, after) in before.iter().zip(&after) {
+                let wider = (2.0 + after.mass) / (0.5 + after.mass);
+                assert!((after.a / before.a / wider - 1.0).abs() < 1.0e-12);
+                assert_eq!((&before.id, before.e), (&after.id, after.e));
+                let ratio = after.orbital_period_days / before.orbital_period_days;
+                // The square of the mass of both together.
+                assert!((ratio / wider.powi(2) - 1.0).abs() < 1.0e-9, "{ratio}");
+                for moon in &after.moons {
+                    assert_eq!(moon.distance_to_primary_star, after.a);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn working_out_a_system_again_moves_no_orbit() {
+        for seed in 0..5 {
+            let mut accrete = crate::Accrete::new(seed);
+            accrete.stellar_mass = 0.5;
+            accrete.stellar_initial_mass = Some(2.0);
+            // Saved and loaded, which can round the last digit.
+            let saved = serde_json::to_string(&accrete.planetary_system()).unwrap();
+            let system: System = serde_json::from_str(&saved).unwrap();
+            let mut again = system.clone();
+            again.process_planets(&mut ChaCha8Rng::seed_from_u64(7));
+            assert_eq!(system.planets.len(), again.planets.len());
+            for (once, twice) in system.planets.iter().zip(&again.planets) {
+                let orbit = |p: &Planetesimal| [p.a, p.b, p.e, p.orbital_period_days, p.mass];
+                for (once, twice) in orbit(once).into_iter().zip(orbit(twice)) {
+                    assert!((once / twice - 1.0).abs() < 1.0e-12, "{once} {twice}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_companion_as_heavy_as_the_star_holds_on_to_it() {
+        let star = PrimaryStar::new(0.5).with_initial_mass(2.0).unwrap();
+        let mut heavy = body(1.0, 0.5, 70000.0);
+        heavy.widen_orbit(&star);
+        assert!((heavy.a - 2.5).abs() < 1.0e-12);
     }
 
     #[test]
