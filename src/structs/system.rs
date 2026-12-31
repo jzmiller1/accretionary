@@ -35,7 +35,7 @@ impl System {
         cloud_eccentricity: f64,
         b: f64,
     ) -> Self {
-        let stellar_mass = primary_star.stellar_mass;
+        let stellar_mass = primary_star.initial_mass;
         let planetesimal_inner_bound = innermost_planet(&stellar_mass);
         let planetesimal_outer_bound = outermost_planet(&stellar_mass);
         let inner_dust = 0.0;
@@ -77,7 +77,7 @@ impl System {
             dust_left,
             ..
         } = self;
-        let stellar_mass = &primary_star.stellar_mass;
+        let stellar_mass = &primary_star.initial_mass;
         let stellar_luminosity = &primary_star.formation_luminosity();
 
         while *dust_left {
@@ -183,19 +183,30 @@ impl System {
                 &mut outer_body,
                 p,
                 formation_luminosity,
-                &primary_star.stellar_mass,
+                &primary_star.initial_mass,
                 rng,
                 events_log.as_deref_mut(),
             );
         }
     }
 
-    /// Works out the environment of every planet in the light the star has now. Those it has swallowed are
-    /// taken away, with their moons and rings.
+    /// Lets the time since the planets formed pass, from their formation to the age of the star: rings spread, and
+    /// orbits widen for the mass it has lost. Rings go first, because what falls from them adds to the planet's mass.
     ///
-    /// Swallowed are those whose orbit reaches the surface the star has now. How orbits change as a star ages is
-    /// left out. More planets can be lost, to the star's tides or to a larger size it had before: Villaver
-    /// et al. (2014), ApJ 794, 3. Others can escape, because orbits widen as the star loses mass.
+    /// For once, between `post_accretion` and `process_planets`. A second time ages them again.
+    pub fn grow_old(&mut self) {
+        for planet in &mut self.planets {
+            spread_rings(planet, self.primary_star.age);
+            planet.widen_orbit(&self.primary_star);
+        }
+    }
+
+    /// Works out the environment of every planet in the light the star has now. It can be done again, and
+    /// then moves no orbit or ring: `grow_old` does that. Those it has swallowed are taken away, with their moons and rings.
+    ///
+    /// Swallowed are those whose orbit now reaches the surface the star has now. More planets can be lost, to the
+    /// star's tides or to a larger size it had before: Villaver et al. (2014), ApJ 794, 3. A star that shrank
+    /// again, such as a white dwarf, therefore keeps planets here that it would have swallowed.
     pub fn process_planets(&mut self, rng: &mut dyn RngCore) {
         let star = &self.primary_star;
         let seed = rng.next_u64();
@@ -421,10 +432,10 @@ pub(crate) fn finish_planet(planet: &mut Planetesimal, star: &PrimaryStar, seed:
     // heavier, which can bring down the next ring. What the ring was made of is not known, so the planet's
     // share of ice stays.
     loop {
-        let radius = planet.radius / KM_PER_AU;
-        let (fallen, left): (Vec<_>, Vec<_>) = std::mem::take(&mut planet.rings)
+        let radius = planet.radius;
+        let (left, fallen): (Vec<_>, Vec<_>) = std::mem::take(&mut planet.rings)
             .into_iter()
-            .partition(|ring| ring.edges().0 <= radius);
+            .partition(|ring| ring.clone().clear_of(radius));
         planet.rings = left;
         if fallen.is_empty() {
             break;
@@ -432,6 +443,8 @@ pub(crate) fn finish_planet(planet: &mut Planetesimal, star: &PrimaryStar, seed:
         planet.mass += fallen.iter().map(|ring| ring.mass).sum::<f64>();
         planet.derive_planetary_environment(star, &star.stellar_mass, &mut own_rng(&planet.id));
     }
+    let radius = planet.radius;
+    planet.rings.retain_mut(|ring| ring.clear_of(radius));
     // Bodies that merged since it formed changed its mass and orbit too.
     planet.orbit_clearing = clearing_neightbourhood(&planet.mass, &planet.a, &star.stellar_mass);
     planet.is_dwarf_planet = planet.orbit_clearing < 1.0;
@@ -495,7 +508,7 @@ fn capture_moon(
 /// Moons whose orbit takes them to where the planet's tides pull them apart become rings there.
 ///
 /// This crate's own choices: a moon breaks up as a fluid would, all at once, as soon as its closest approach
-/// is within the limit. All of it stays in a ring at the limit, even if it would have hit the planet. Loose
+/// is within the limit. All of it goes into a ring at the limit, even if it would have hit the planet. Loose
 /// rubble lasts nearer in than a fluid, and one with a dense core loses only its mantle: Leinhardt et al. (2012),
 /// MNRAS 424, 1419. Solid moons last nearer in too.
 fn moons_to_rings(planet: &mut Planetesimal, mut events_log: Option<&mut AccreteEvents>) {
@@ -624,6 +637,103 @@ mod tests {
         }
     }
 
+    /// Schröder and Smith (2008), MNRAS 386, 155: the Sun will lose 0.332 of its mass as a giant, and the
+    /// Earth's orbit, but for tides, will grow in inverse proportion to what is left.
+    #[test]
+    fn the_earth_moves_out_as_far_as_others_find() {
+        let sun = PrimaryStar::observed(0.668, Some(2730.0), Some(2602.0), Some(1.217e10))
+            .with_initial_mass(1.0)
+            .unwrap();
+        let mut earth = body(1.0, 3.0e-6, 6371.0);
+        earth.e = 0.0167;
+        earth.widen_orbit(&sun);
+        assert!((1.49..1.51).contains(&earth.a), "{} AU", earth.a);
+        assert_eq!((earth.e, earth.distance_to_primary_star), (0.0167, earth.a));
+    }
+
+    #[test]
+    fn planets_of_an_old_star_are_those_of_the_star_it_was() {
+        for seed in 0..10 {
+            let of = |mass, initial| {
+                let mut accrete = crate::Accrete::new(seed);
+                accrete.stellar_mass = mass;
+                accrete.stellar_initial_mass = initial;
+                accrete.stellar_age = Some(1.1e10);
+                accrete.stellar_luminosity = Some(0.01);
+                accrete.stellar_surface_temp = Some(8000.0);
+                accrete.planetary_system().planets
+            };
+            let (before, after) = (of(2.0, None), of(0.5, Some(2.0)));
+            assert_eq!(before.len(), after.len());
+            for (before, after) in before.iter().zip(&after) {
+                let wider = (2.0 + after.mass) / (0.5 + after.mass);
+                assert!((after.a / before.a / wider - 1.0).abs() < 1.0e-12);
+                assert_eq!((&before.id, before.e), (&after.id, after.e));
+                let ratio = after.orbital_period_days / before.orbital_period_days;
+                // The square of the mass of both together.
+                assert!((ratio / wider.powi(2) - 1.0).abs() < 1.0e-9, "{ratio}");
+                for moon in &after.moons {
+                    assert_eq!(moon.distance_to_primary_star, after.a);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn working_out_a_system_again_moves_no_orbit() {
+        for seed in 0..5 {
+            let mut accrete = crate::Accrete::new(seed);
+            accrete.stellar_mass = 0.5;
+            accrete.stellar_initial_mass = Some(2.0);
+            // Saved and loaded, which can round the last digit.
+            let saved = serde_json::to_string(&accrete.planetary_system()).unwrap();
+            let system: System = serde_json::from_str(&saved).unwrap();
+            let mut again = system.clone();
+            again.process_planets(&mut ChaCha8Rng::seed_from_u64(7));
+            assert_eq!(system.planets.len(), again.planets.len());
+            for (once, twice) in system.planets.iter().zip(&again.planets) {
+                let orbit = |p: &Planetesimal| [p.a, p.b, p.e, p.orbital_period_days, p.mass];
+                for (once, twice) in orbit(once).into_iter().zip(orbit(twice)) {
+                    assert!((once / twice - 1.0).abs() < 1.0e-12, "{once} {twice}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_companion_as_heavy_as_the_star_holds_on_to_it() {
+        let star = PrimaryStar::new(0.5).with_initial_mass(2.0).unwrap();
+        let mut heavy = body(1.0, 0.5, 70000.0);
+        heavy.widen_orbit(&star);
+        assert!((heavy.a - 2.5).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn working_out_a_system_again_moves_no_ring() {
+        let mut rings = 0;
+        for seed in 0..20 {
+            // Saved and loaded, which can round the last digit.
+            let system = crate::Accrete::new(seed).planetary_system();
+            let saved = serde_json::to_string(&system).unwrap();
+            let system: System = serde_json::from_str(&saved).unwrap();
+            let mut again = system.clone();
+            again.process_planets(&mut ChaCha8Rng::seed_from_u64(7));
+            assert_eq!(system.planets.len(), again.planets.len());
+            for (once, twice) in system.planets.iter().zip(&again.planets) {
+                let same = |a: f64, b: f64| (a / b - 1.0).abs() < 1.0e-12;
+                assert!(same(once.mass, twice.mass));
+                assert_eq!(once.rings.len(), twice.rings.len());
+                for (once, twice) in once.rings.iter().zip(&twice.rings) {
+                    assert!(same(once.edges().0, twice.edges().0));
+                    assert!(same(once.edges().1, twice.edges().1));
+                    assert_eq!(once.mass, twice.mass);
+                }
+                rings += once.rings.len();
+            }
+        }
+        assert!(rings > 50, "{rings}");
+    }
+
     #[test]
     fn a_planet_that_touches_the_surface_is_swallowed() {
         let mut system = crate::Accrete::new(1).planetary_system();
@@ -738,15 +848,17 @@ mod tests {
         for seed in 0..20 {
             for planet in crate::Accrete::new(seed).planetary_system().planets {
                 for ring in &planet.rings {
-                    assert!(ring.edges().0 * KM_PER_AU > planet.radius);
+                    assert!(ring.edges().0 * KM_PER_AU > 1.1 * planet.radius);
+                    // None is much heavier for its planet than Saturn's.
+                    assert!(ring.mass < 3.0e-7 * planet.mass, "{ring:?}");
                     rings += 1;
                 }
             }
         }
-        assert!(rings > 200, "{rings}");
+        assert!(rings > 50, "{rings}");
     }
 
-    /// Seed 132 has a planet of 82 Earths that swells into a ring of 4.6 Earths. The ring's mass used to vanish.
+    /// Seed 132 has a planet of 82 Earths with a ring of 4.6 Earths. The ring's mass used to vanish.
     #[test]
     fn a_ring_that_falls_makes_its_planet_heavier() {
         let mut accrete = crate::Accrete::new(132);
@@ -831,7 +943,7 @@ mod tests {
             width: 1.0,
             id: String::new(),
         };
-        let between = (light + heavy) / 2.0;
+        let between = INNERMOST * (light + heavy) / 2.0;
         planet.rings = vec![
             ring(between, 1.0e-9),
             ring(light, mass),

@@ -5,7 +5,8 @@ use crate::structs::*;
 use crate::utils::*;
 
 use rand::distributions::Alphanumeric;
-use rand::{Rng, RngCore};
+use rand::{Rng, RngCore, SeedableRng};
+use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
 // http://orbitsimulator.com/formulas/
@@ -35,6 +36,7 @@ pub struct Planetesimal {
     pub earth_radii: f64,
     // density, g/cc
     pub density: f64,
+    /// Tides ended with the body turning 1.5, 2 or 2.5 times per orbit, as Mercury does 1.5 times.
     pub resonant_period: bool,
     // units of degrees
     pub axial_tilt: f64,
@@ -61,6 +63,7 @@ pub struct Planetesimal {
     pub surface_temp_kelvin: f64,
     pub day_temp_kelvin: f64,
     pub night_temp_kelvin: f64,
+    /// Hottest and coldest of the year. Without air this is of day and night near the equator, and tilt has no part in it.
     pub max_temp_kelvin: f64,
     pub min_temp_kelvin: f64,
     pub boiling_point_kelvin: f64,
@@ -236,9 +239,13 @@ impl Planetesimal {
         );
         self.density = volume_density(&self.mass, &self.radius);
         self.orbital_period_days = period(&self.a, &self.mass, primary_mass);
-        self.day_hours = day_length(self, primary_mass, age);
+        // Whether it is caught comes from a generator of its own, seeded with the number for the tilt. One follows from the
+        // other, but with no pattern between them, and what is drawn after them stays the same.
+        let tilt_luck: f64 = rng.gen_range(0.0..1.0);
+        let caught_luck = ChaCha8Rng::seed_from_u64(tilt_luck.to_bits()).gen_range(0.0..1.0);
+        self.day_hours = day_length(self, primary_mass, age, caught_luck);
         let locked = check_tidal_lock(self.day_hours, self.orbital_period_days);
-        self.axial_tilt = axial_tilt(locked || self.resonant_period, rng);
+        self.axial_tilt = axial_tilt(locked || self.resonant_period, tilt_luck);
         self.escape_velocity = escape_vel(&self.mass, &self.radius);
         self.surface_accel = acceleration(&self.mass, &self.radius);
         self.rms_velocity = rms_vel(
@@ -302,18 +309,34 @@ impl Planetesimal {
             }
         }
 
-        get_day_night_temp_kelvin(self);
-
         self.hill_sphere = hill_sphere_au(&self.a, &self.e, &self.mass, primary_mass);
         self.earth_masses = get_earth_mass(self.mass);
         self.earth_radii = self.radius / EARTH_RADIUS_IN_KM;
         self.length_of_year = self.orbital_period_days / 365.25;
         self.escape_velocity_km_per_sec = self.escape_velocity / CM_PER_KM;
         self.is_tidally_locked = check_tidal_lock(self.day_hours, self.orbital_period_days);
+        seasons::set_temperatures(self, star, star_distance);
 
         self.volcanic_activity = interior::volcanic_activity(self, *age, rng);
 
         self.magnetosphere = interior::has_magnetic_field(self, *age);
+    }
+
+    /// Moves a planet out for the mass its star has lost since the planet formed.
+    ///
+    /// Where mass is lost evenly in all directions and slowly next to the planet's year, the orbit's size times the mass of star and
+    /// planet together stays the same, and so does its eccentricity: Hadjidemetriou (1963), Icarus 2, 440, and Veras et al. (2011),
+    /// MNRAS 417, 2104. They find that for most stars only bodies beyond a few hundred AU stray far from it. No
+    /// planet here forms that far out. The faster a star loses its mass, the nearer in that begins. Tides that pull planets
+    /// near a giant in, and gas and heat that wear them away, are left out.
+    pub(crate) fn widen_orbit(&mut self, star: &PrimaryStar) {
+        let wider = (star.initial_mass + self.mass) / (star.stellar_mass + self.mass);
+        self.a *= wider;
+        self.b *= wider;
+        self.distance_to_primary_star = self.a;
+        for moon in &mut self.moons {
+            moon.distance_to_primary_star = self.a;
+        }
     }
 
     /// Makes the body of what is found on its orbit, in the light its star had when planets formed.
@@ -361,7 +384,7 @@ impl Planetesimal {
         rng: &mut dyn RngCore,
         mut events_log: Option<&mut AccreteEvents>,
     ) -> Planetesimal {
-        let stellar_mass = &star.stellar_mass;
+        let stellar_mass = &star.initial_mass;
         let formation_luminosity = &star.formation_luminosity();
 
         let mut is_gas_giant = false;
@@ -447,6 +470,8 @@ impl Planetesimal {
             );
         }
 
+        spread_rings(&mut random_planet, star.age);
+        random_planet.widen_orbit(star);
         finish_planet(&mut random_planet, star, rng.next_u64());
 
         random_planet
