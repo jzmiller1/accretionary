@@ -38,7 +38,7 @@ const VENUS_ALBEDO: f64 = 0.76;
 
 /// The lightest planet, in Earths, with volcanoes and plates that return carbon dioxide to the air:
 /// Williams, Kasting and Wade (1997), Nature 385, 234, as quoted by Heller and Barnes (2013).
-const LIGHTEST_CARBON_CYCLE: f64 = 0.23;
+pub(crate) const LIGHTEST_CARBON_CYCLE: f64 = 0.23;
 
 /// Carbon dioxide in bar at the zone's outer edge (Kopparapu et al. 2013, ApJ 765, 131) and on Earth.
 const OUTER_EDGE_CO2: f64 = 8.0;
@@ -136,10 +136,15 @@ fn nitrogen_vapor(temp: f64) -> f64 {
     0.125 * (heat * (1.0 / 63.15 - 1.0 / temp)).exp()
 }
 
+/// A number drawn from a normal distribution around 0, with a standard deviation of 1.
+pub(crate) fn normal(rng: &mut dyn RngCore) -> f64 {
+    let radius = (-2.0 * (1.0 - rng.gen_range(0.0..1.0_f64)).ln()).sqrt();
+    radius * (TAU * rng.gen_range(0.0..1.0_f64)).cos()
+}
+
 /// A factor drawn from a log-normal distribution, 1 in the middle.
 fn scatter(rng: &mut dyn RngCore) -> f64 {
-    let radius = (-2.0 * (1.0 - rng.gen_range(0.0..1.0_f64)).ln()).sqrt();
-    (SPREAD * radius * (TAU * rng.gen_range(0.0..1.0_f64)).cos()).exp()
+    (SPREAD * normal(rng)).exp()
 }
 
 /// Temperature in K a giant would have from its own heat alone.

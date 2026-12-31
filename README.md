@@ -43,11 +43,12 @@ request at a time. Replaced so far:
 | Spin-orbit resonances, as Mercury's | Makarov 2012 for Mercury, used for every rocky body |
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
 | How far out a moon can be | Rosario-Franco et al. 2020 |
+| Which rocky worlds have active volcanoes | Unterborn et al. 2022, for crusts of one piece from 1 Earth up; smaller ones are scaled by size. That plates move on every world with seas, and that volcanoes then never stop, is assumed |
 | Where moons break up into rings | Roche 1849, for a fluid moon. That it breaks up all at once, into a ring at that distance, is a simplification |
 | How rings spread and empty with age | Crida and Charnoz 2012, Salmon et al. 2010. The small moons this makes are left out |
 | Tilt | every direction equally likely: Kokubo and Ida 2007; Miguel and Brunini 2010. An extrapolation for giants |
 
-No source, rules of thumb: how much day and night differ under air, tectonic activity, magnetic fields, how near rings come to their planet, and how much gas and water a world has.
+No source, rules of thumb: how much day and night differ under air, magnetic fields, how near rings come to their planet, and how much gas and water a world has.
 Not replaced yet: how planets form, which is still Dole's model of 1969. It gives gas to
 fewer planets of 5 to 17 Earth masses than those seen in transit seem to have, and makes none in the habitable zones of the smallest stars.
 
@@ -77,7 +78,7 @@ The same seed and settings give the same system. `Accrete::planet()` makes one p
 Earths. The settings are described on `Accrete`. A star that cannot exist, such as one with a negative age,
 is a panic; `PrimaryStar::try_observed` gives an error instead.
 
-Systems saved with serde before `ice_share` and `nitrogen_share` were added to `Planetesimal`, or `initial_mass` to `PrimaryStar`, cannot be loaded. Make them again from
+Systems saved with serde before `ice_share` and `nitrogen_share` were added to `Planetesimal`, `initial_mass` was added to `PrimaryStar`, or `tectonic_activity` became `volcanic_activity`, cannot be loaded. The last two do not mean the same, so do not copy one into the other: whether an old planet has volcanoes is not known. Make them again from
 their seed, which gives other planets.
 
 ```bash
