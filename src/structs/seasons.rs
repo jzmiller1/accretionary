@@ -234,7 +234,10 @@ impl Seasons {
 /// year, and its light, where the average of the year is 1.
 ///
 /// By Kepler's second law the light that falls on a planet in a step is in proportion to the angle it goes
-/// round the star. So this is exact for each step, however stretched the orbit.
+/// round the star. So the shape is exact: each step has its true share of the year's light, for any eccentricity up to 0.999.
+///
+/// The total is not. A stretched orbit gets more light over a year than a round one of the same size, by
+/// 1 / sqrt(1 - e^2): 2% more at 0.2 and 11% at 0.43. The average temperature leaves this out, so it is left out here too.
 fn starlight(e: f64) -> Vec<(f64, f64)> {
     const STEPS: i32 = 240;
     // An orbit that is not closed has no year. This is as far as it goes.
