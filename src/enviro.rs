@@ -1,5 +1,3 @@
-use rand::{Rng, RngCore};
-
 use crate::consts::*;
 use crate::structs::planetesimal::*;
 
@@ -45,16 +43,15 @@ fn tidal_response(planet: &Planetesimal) -> (f64, f64) {
 
 /// Day length in hours, after tides from the body it orbits have acted on the planet for `age` years.
 /// `primary_mass` is in solar masses. Tides end when the planet turns once per orbit, which is a lock,
-/// or on an orbit with an eccentricity over 0.1 three times in two orbits, as Mercury does. Bodies that
-/// began slower than that are sped up at the same rate.
+/// or when it is caught in a resonance on the way there: see `caught_turns_per_orbit`. Bodies that began slower than
+/// once per orbit are sped up at the same rate, and lock when they get there.
+///
+/// `luck` is a random number from 0 to 1, which decides whether the planet is caught.
 ///
 /// The first day follows from mass and size: Fogg's eq. 12, after Goldreich and Soter (1966), Icarus 5, 375.
 /// The rate is that of tides with a constant phase lag, for a round orbit and no tilt: Barnes
 /// (2017), Celest. Mech. Dyn. Astron. 129, 509, equation 3. The orbit does not change. Moons do not slow their planet here.
-///
-/// Which planets end in the 3:2 resonance is a rule of thumb. In Barnes's model they need an
-/// eccentricity over 0.23, but Mercury has 0.21. Whether a real planet is caught is partly chance.
-pub fn day_length(planet: &mut Planetesimal, primary_mass: &f64, age: &f64) -> f64 {
+pub fn day_length(planet: &mut Planetesimal, primary_mass: &f64, age: &f64, luck: f64) -> f64 {
     planet.resonant_period = false;
     let planet_mass_in_grams = planet.mass * SOLAR_MASS_IN_GRAMS;
     let radius_in_cm = planet.radius * CM_PER_KM;
@@ -78,9 +75,11 @@ pub fn day_length(planet: &mut Planetesimal, primary_mass: &f64, age: &f64) -> f
         / (inertia * planet_mass_in_grams * (planet.a * CM_PER_AU).powi(6));
     let change = slowdown_per_second * age * SECONDS_PER_YEAR;
 
-    let resonant = planet.e > 0.1;
-    let turns_per_orbit = if resonant { 1.5 } else { 1.0 };
-    let end_velocity = turns_per_orbit * RADIANS_PER_ROTATION / (SECONDS_PER_HOUR * year_in_hours);
+    let once_per_orbit = RADIANS_PER_ROTATION / (SECONDS_PER_HOUR * year_in_hours);
+    let turns_per_orbit =
+        caught_turns_per_orbit(planet, base_angular_velocity / once_per_orbit, luck);
+    let resonant = turns_per_orbit > 1.0;
+    let end_velocity = turns_per_orbit * once_per_orbit;
     let to_go = end_velocity - base_angular_velocity;
     if change >= to_go.abs() {
         planet.resonant_period = resonant;
@@ -89,15 +88,61 @@ pub fn day_length(planet: &mut Planetesimal, primary_mass: &f64, age: &f64) -> f
     RADIANS_PER_ROTATION / (SECONDS_PER_HOUR * (base_angular_velocity + change.copysign(to_go)))
 }
 
+/// Chance that a rocky body whose spin is slowing down is caught when it turns this many times per orbit, for eccentricities
+/// a twentieth apart from 0. Read from figure 8 (left) of Makarov (2012), ApJ 752, 73, to about 0.02. Beyond the
+/// last, none gets past.
+const CAUGHT: [(f64, &[f64]); 3] = [
+    (
+        2.5,
+        &[0.0, 0.0, 0.0, 0.02, 0.05, 0.13, 0.30, 0.52, 0.76, 1.0],
+    ),
+    (2.0, &[0.0, 0.0, 0.03, 0.11, 0.28, 0.52, 0.78, 1.0]),
+    (1.5, &[0.0, 0.12, 0.37, 0.69, 1.0]),
+];
+
+/// How many times a body turns per orbit when tides are done with it, if it began with `first` turns.
+///
+/// Makarov's chances are for a planet like Mercury, slowed by tides in rock. A rounder planet, as
+/// heavier ones may be, is caught more easily. That they hold for every rocky planet and moon, and that none is
+/// caught in faster resonances, are this crate's choices. So is that a caught body never gets free and that its orbit had
+/// the same eccentricity then. Bodies of gas have no shape for the star to hold on to, and are never caught.
+fn caught_turns_per_orbit(planet: &Planetesimal, first: f64, luck: f64) -> f64 {
+    if planet.is_gas_giant {
+        return 1.0;
+    }
+    // Slowing down, it comes to the fastest first. One number decides about all three.
+    let mut past = 1.0;
+    for (turns, chances) in CAUGHT {
+        if first <= turns {
+            continue;
+        }
+        let place = planet.e * 20.0;
+        let at = |i: usize| chances.get(i).copied().unwrap_or(1.0);
+        let below = place.floor();
+        let chance =
+            at(below as usize) + (at(below as usize + 1) - at(below as usize)) * (place - below);
+        past *= 1.0 - chance;
+        if luck >= past {
+            return turns;
+        }
+    }
+    1.0
+}
+
 /// Angle in degrees between a planet's equator and its orbit, from 0 to 180. Over 90 it turns backwards.
 ///
 /// Large collisions late in formation leave every direction equally likely: Kokubo and Ida (2007), ApJ 671,
 /// 2082, and Miguel and Brunini (2010), MNRAS 406, 1935, for planets of less than 10 Earths. For
 /// giants it is an extrapolation. That tides which lock a planet, or hold it in a resonance, have also
 /// set it upright is an assumption: it is so for Mercury and the Moon, nearly.
-pub fn axial_tilt(turning_is_set_by_tides: bool, rng: &mut dyn RngCore) -> f64 {
-    let tilt = rng.gen_range(-1.0..1.0_f64).acos().to_degrees();
-    if turning_is_set_by_tides { 0.0 } else { tilt }
+///
+/// `luck` is a random number from 0 to 1.
+pub fn axial_tilt(turning_is_set_by_tides: bool, luck: f64) -> f64 {
+    if turning_is_set_by_tides {
+        0.0
+    } else {
+        (2.0 * luck - 1.0).acos().to_degrees()
+    }
 }
 
 /// This function implements the escape velocity calculation. Note that it appears that Fogg's eq.15 is i/ncorrect.
@@ -205,54 +250,28 @@ fn soft(v: &f64, max: &f64, min: &f64) -> f64 {
     (lim(2.0 * dv / dm - 1.0) + 1.0) / 2.0 * dm + min
 }
 
-/// Sets the average day and night temperatures (StarGen's `high_temp` and `low_temp`), and the hottest and coldest of the year.
-///
-/// All four are StarGen's formulas, which name no source. The last two are not a model of seasons: they lie
-/// farthest apart on a planet that stands upright, where a round orbit has no seasons, and closest on one
-/// that lies on its side.
-pub fn get_day_night_temp_kelvin(planet: &mut Planetesimal) {
+/// The average temperatures of day and night under air: StarGen's `high_temp` and `low_temp`, which name no source.
+pub(crate) fn stargen_day_and_night(planet: &Planetesimal) -> (f64, f64) {
     let Planetesimal {
         surface_pressure_bar,
         surface_temp_kelvin,
-        axial_tilt,
-        e,
         day_hours,
         ..
     } = planet;
     let pressmod: f64 = 1.0 / (1.0 + 20.0 * *surface_pressure_bar).sqrt();
-    let ppmod = 1.0 / (10.0 + 5.0 * *surface_pressure_bar).sqrt();
-    let tiltmod = ((*axial_tilt * PI / 180.0).cos() * (1.0 + *e).powf(2.0)).abs();
     let daymod = 1.0 / (200.0 / *day_hours + 1.0);
-    let mh = (1.0 + daymod).powf(pressmod);
-    let ml = (1.0 - daymod).powf(pressmod);
-    let hi = mh * *surface_temp_kelvin;
-    let mut lo = ml * *surface_temp_kelvin;
-    let sh = hi + ((100.0 + hi) * tiltmod).powf(ppmod.sqrt());
-    let wl = (lo - ((150.0 + lo) * tiltmod).powf(ppmod.sqrt())).max(0.0);
+    let hi = (1.0 + daymod).powf(pressmod) * *surface_temp_kelvin;
+    let lo = (1.0 - daymod).powf(pressmod) * *surface_temp_kelvin;
     let max = *surface_temp_kelvin + surface_temp_kelvin.sqrt() * 10.0;
     let min = *surface_temp_kelvin / (*day_hours + 24.0).sqrt();
-
-    if lo < min {
-        lo = min;
-    }
-
-    let high_temp = soft(&hi, &max, &min);
-    let low_temp = soft(&lo, &max, &min);
-
-    let max_temp = soft(&sh, &max, &min);
-    let min_temp = soft(&wl, &max, &min);
-
-    planet.day_temp_kelvin = high_temp;
-    planet.night_temp_kelvin = low_temp;
-    planet.max_temp_kelvin = max_temp;
-    planet.min_temp_kelvin = min_temp;
+    (soft(&hi, &max, &min), soft(&lo.max(min), &max, &min))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::structs::primary_star::PrimaryStar;
-    use rand::SeedableRng;
+    use rand::{Rng, SeedableRng};
     use rand_chacha::ChaCha8Rng;
 
     const SOLAR_SYSTEM_AGE: f64 = 4.6e9;
@@ -270,7 +289,7 @@ mod tests {
     }
 
     fn day_and_lock(planet: &mut Planetesimal, primary: f64) -> (f64, bool) {
-        let day = day_length(planet, &primary, &SOLAR_SYSTEM_AGE);
+        let day = day_length(planet, &primary, &SOLAR_SYSTEM_AGE, 0.5);
         (day, check_tidal_lock(day, planet.orbital_period_days))
     }
 
@@ -307,6 +326,75 @@ mod tests {
         assert!(!locked);
     }
 
+    /// Share of rocky bodies slowed by tides that end with 1, 1.5, 2 and 2.5 turns per orbit.
+    fn shares(e: f64) -> [f64; 4] {
+        let mercury = body(0.387, e, 3.301e26, 2440.0, 5.43, 1.0);
+        let mut counts = [0.0; 4];
+        for i in 0..1000 {
+            let luck = (f64::from(i) + 0.5) / 1000.0;
+            let turns = caught_turns_per_orbit(&mercury, 100.0, luck);
+            counts[(turns * 2.0) as usize - 2] += 0.001;
+        }
+        counts
+    }
+
+    #[test]
+    fn more_are_caught_on_more_eccentric_orbits() {
+        let near = |a: [f64; 4], b: [f64; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
+        assert!(near(shares(0.0), [1.0, 0.0, 0.0, 0.0]));
+        assert!(near(shares(0.05), [0.88, 0.12, 0.0, 0.0]));
+        assert!(near(shares(0.1), [0.61, 0.36, 0.03, 0.0]));
+        // Makarov: a planet with Mercury's orbit never gets past 3:2, and is caught in 2:1 one time in four.
+        let mercury = shares(0.2056);
+        assert!(mercury[0] < 1.0e-9 && mercury[1] > 0.6, "{mercury:?}");
+        assert!((0.23..0.32).contains(&mercury[2]), "{mercury:?}");
+        // None is left for the slower ones.
+        assert!(near(shares(0.5), [0.0, 0.0, 0.0, 1.0]));
+        assert!(near(shares(0.95), [0.0, 0.0, 0.0, 1.0]));
+    }
+
+    /// Those that got past 5:2 and have not come to 2:1 yet still have a tilt of their own. One
+    /// random number for both used to turn all of them backwards.
+    #[test]
+    fn bodies_that_got_past_a_resonance_are_tilted_either_way() {
+        let star = PrimaryStar::observed(1.0, None, None, Some(3.889_768_93e8));
+        let mut mercury = body(0.387, 0.35, 3.301e26, 2440.0, 5.43, 1.0);
+        let (mut caught, mut upright, mut backwards) = (0, 0, 0);
+        for seed in 0..1000 {
+            let mut rng = ChaCha8Rng::seed_from_u64(seed);
+            mercury.derive_planetary_environment(&star, &1.0, &mut rng);
+            let turns = mercury.orbital_period_days * HOURS_PER_DAY / mercury.day_hours;
+            if mercury.resonant_period {
+                assert!((turns - 2.5).abs() < 1.0e-9 && mercury.axial_tilt == 0.0);
+                caught += 1;
+            } else {
+                assert!((2.0..2.5).contains(&turns), "{turns}");
+                if mercury.axial_tilt < 90.0 {
+                    upright += 1;
+                } else {
+                    backwards += 1;
+                }
+            }
+        }
+        // Makarov's chance is 0.52.
+        assert!((470..570).contains(&caught), "{caught}");
+        let half = (1000 - caught) / 2;
+        assert!((half - 45..half + 45).contains(&upright), "{upright}");
+        assert!((half - 45..half + 45).contains(&backwards), "{backwards}");
+    }
+
+    #[test]
+    fn a_body_is_caught_only_in_a_resonance_it_comes_to() {
+        let mut mercury = body(0.387, 0.9, 3.301e26, 2440.0, 5.43, 1.0);
+        let end = |planet: &Planetesimal, first| caught_turns_per_orbit(planet, first, 0.5);
+        assert_eq!(
+            [3.0, 2.2, 1.7, 1.2, 0.5].map(|f| end(&mercury, f)),
+            [2.5, 2.0, 1.5, 1.0, 1.0]
+        );
+        mercury.is_gas_giant = true;
+        assert_eq!(end(&mercury, 3.0), 1.0);
+    }
+
     #[test]
     fn the_moon_is_locked_to_the_earth() {
         let earth = EARTH_MASS_IN_GRAMS / SOLAR_MASS_IN_GRAMS;
@@ -327,19 +415,19 @@ mod tests {
             let mut earth = body(0.01, e, EARTH_MASS_IN_GRAMS, 6378.0, EARTH_DENSITY, 1.0);
             let year = earth.orbital_period_days * HOURS_PER_DAY;
             let mut after = |years: f64| {
-                let day = day_length(&mut earth, &1.0, &years);
+                let day = day_length(&mut earth, &1.0, &years, 0.99);
                 (day, earth.resonant_period)
             };
             let (first, _) = after(0.0);
             assert!((15.0..16.0).contains(&first) && first > year, "{first} h");
             let (soon, resonant) = after(1.0e-3);
             assert!(soon < first && soon > year && !resonant, "{soon} h");
-            let end = if e > 0.1 { year / 1.5 } else { year };
-            assert_eq!(after(1.0e9), (end, e > 0.1));
+            // It comes to one turn per orbit before any resonance.
+            assert_eq!(after(1.0e9), (year, false));
         }
         // From the other side, at 0.1 AU.
         let mut earth = body(0.1, 0.0, EARTH_MASS_IN_GRAMS, 6378.0, EARTH_DENSITY, 1.0);
-        let [first, soon, end] = [0.0, 1.0e4, 1.0e9].map(|y| day_length(&mut earth, &1.0, &y));
+        let [first, soon, end] = [0.0, 1.0e4, 1.0e9].map(|y| day_length(&mut earth, &1.0, &y, 0.5));
         assert!(first < soon && soon < end, "{first} {soon} {end} h");
         assert!(check_tidal_lock(end, earth.orbital_period_days));
     }
@@ -424,8 +512,7 @@ mod tests {
         planet.surface_pressure_bar = 1.0;
         let mut day_and_night = |hours: f64| {
             planet.day_hours = hours;
-            get_day_night_temp_kelvin(&mut planet);
-            (planet.day_temp_kelvin, planet.night_temp_kelvin)
+            stargen_day_and_night(&planet)
         };
         let (day, night) = day_and_night(24.0);
         assert!(day > 288.0 && night < 288.0, "{} / {} K", day, night);
@@ -597,11 +684,13 @@ mod tests {
     #[test]
     fn half_of_all_planets_are_tilted_by_more_than_60_degrees_either_way() {
         let mut rng = ChaCha8Rng::seed_from_u64(1);
-        let tilts: Vec<f64> = (0..4000).map(|_| axial_tilt(false, &mut rng)).collect();
+        let tilts: Vec<f64> = (0..4000)
+            .map(|_| axial_tilt(false, rng.gen_range(0.0..1.0)))
+            .collect();
         assert!(tilts.iter().all(|t| (0.0..=180.0).contains(t)));
         let count = |from: f64, to: f64| tilts.iter().filter(|t| (from..to).contains(t)).count();
         assert!((1900..2100).contains(&count(60.0, 120.0)));
         assert!((1900..2100).contains(&count(90.0, 181.0)));
-        assert_eq!(axial_tilt(true, &mut rng), 0.0);
+        assert_eq!(axial_tilt(true, 0.9), 0.0);
     }
 }
