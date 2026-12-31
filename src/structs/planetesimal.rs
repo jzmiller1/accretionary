@@ -81,6 +81,7 @@ pub struct Planetesimal {
     /// Volcanoes are taken to be still at work, by a model of the heat inside: see `interior::volcanic_activity`. It is no
     /// amount of gas, and says nothing about moving plates.
     pub volcanic_activity: bool,
+    /// The body makes a magnetic field of its own.
     pub magnetosphere: bool,
     // if planet had collision with other objects
     pub has_collision: bool,
@@ -318,9 +319,7 @@ impl Planetesimal {
 
         self.volcanic_activity = interior::volcanic_activity(self, *age, rng);
 
-        // A magnetic field needs a moving, conducting inside. Air does not make one: Venus has none.
-        // That volcanoes show it is a rule of thumb.
-        self.magnetosphere = self.is_gas_giant || self.volcanic_activity;
+        self.magnetosphere = interior::has_magnetic_field(self, *age);
     }
 
     /// Moves a planet out for the mass its star has lost since the planet formed.
