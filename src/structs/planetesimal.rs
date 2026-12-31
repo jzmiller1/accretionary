@@ -235,8 +235,8 @@ impl Planetesimal {
         );
         self.density = volume_density(&self.mass, &self.radius);
         self.orbital_period_days = period(&self.a, &self.mass, primary_mass);
-        // Whether it is caught comes from a generator of its own, seeded with the other number. So the two have nothing to
-        // do with each other, and what is drawn after them stays the same.
+        // Whether it is caught comes from a generator of its own, seeded with the number for the tilt. One follows from the
+        // other, but with no pattern between them, and what is drawn after them stays the same.
         let tilt_luck: f64 = rng.gen_range(0.0..1.0);
         let caught_luck = ChaCha8Rng::seed_from_u64(tilt_luck.to_bits()).gen_range(0.0..1.0);
         self.day_hours = day_length(self, primary_mass, age, caught_luck);
