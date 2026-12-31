@@ -37,6 +37,7 @@ request at a time. Replaced so far:
 | Size of smaller planets with gas | Müller et al. 2024 |
 | Which rocky bodies have air | Berta-Thompson et al. 2026, after Zahnle and Catling 2017 |
 | Temperature under an atmosphere | Robinson and Catling 2012; Kopparapu et al. 2014 for where oceans boil or freeze |
+| Hottest and coldest of the year | Williams and Kasting 1997 with air; without it, only day and night: ground in balance with its starlight that cools at night |
 | Heat from inside giants | Li et al. 2018 for Jupiter; scaled by mass, which is a rule of thumb |
 | Spin-orbit resonances, as Mercury's | Makarov 2012 for Mercury, used for every rocky body |
 | Slowing by tides | Barnes 2017; Lainey et al. 2009 for Jupiter |
@@ -44,7 +45,7 @@ request at a time. Replaced so far:
 | Where moons break up into rings | Roche 1849, for a fluid moon. That it breaks up all at once, into a ring at that distance, is a simplification |
 | Tilt | every direction equally likely: Kokubo and Ida 2007; Miguel and Brunini 2010. An extrapolation for giants |
 
-No source, rules of thumb: the hottest and coldest of the year, tectonic activity, magnetic fields, how wide and heavy rings are, and how much gas and water a world has.
+No source, rules of thumb: how much day and night differ under air, tectonic activity, magnetic fields, how wide and heavy rings are, and how much gas and water a world has.
 Not replaced yet: how planets form, which is still Dole's model of 1969. It gives gas to
 fewer planets of 5 to 17 Earth masses than those seen in transit seem to have, and makes none in the habitable zones of the smallest stars.
 
