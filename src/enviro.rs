@@ -205,47 +205,21 @@ fn soft(v: &f64, max: &f64, min: &f64) -> f64 {
     (lim(2.0 * dv / dm - 1.0) + 1.0) / 2.0 * dm + min
 }
 
-/// Sets the average day and night temperatures (StarGen's `high_temp` and `low_temp`), and the hottest and coldest of the year.
-///
-/// All four are StarGen's formulas, which name no source. The last two are not a model of seasons: they lie
-/// farthest apart on a planet that stands upright, where a round orbit has no seasons, and closest on one
-/// that lies on its side.
-pub fn get_day_night_temp_kelvin(planet: &mut Planetesimal) {
+/// The average temperatures of day and night under air: StarGen's `high_temp` and `low_temp`, which name no source.
+pub(crate) fn stargen_day_and_night(planet: &Planetesimal) -> (f64, f64) {
     let Planetesimal {
         surface_pressure_bar,
         surface_temp_kelvin,
-        axial_tilt,
-        e,
         day_hours,
         ..
     } = planet;
     let pressmod: f64 = 1.0 / (1.0 + 20.0 * *surface_pressure_bar).sqrt();
-    let ppmod = 1.0 / (10.0 + 5.0 * *surface_pressure_bar).sqrt();
-    let tiltmod = ((*axial_tilt * PI / 180.0).cos() * (1.0 + *e).powf(2.0)).abs();
     let daymod = 1.0 / (200.0 / *day_hours + 1.0);
-    let mh = (1.0 + daymod).powf(pressmod);
-    let ml = (1.0 - daymod).powf(pressmod);
-    let hi = mh * *surface_temp_kelvin;
-    let mut lo = ml * *surface_temp_kelvin;
-    let sh = hi + ((100.0 + hi) * tiltmod).powf(ppmod.sqrt());
-    let wl = (lo - ((150.0 + lo) * tiltmod).powf(ppmod.sqrt())).max(0.0);
+    let hi = (1.0 + daymod).powf(pressmod) * *surface_temp_kelvin;
+    let lo = (1.0 - daymod).powf(pressmod) * *surface_temp_kelvin;
     let max = *surface_temp_kelvin + surface_temp_kelvin.sqrt() * 10.0;
     let min = *surface_temp_kelvin / (*day_hours + 24.0).sqrt();
-
-    if lo < min {
-        lo = min;
-    }
-
-    let high_temp = soft(&hi, &max, &min);
-    let low_temp = soft(&lo, &max, &min);
-
-    let max_temp = soft(&sh, &max, &min);
-    let min_temp = soft(&wl, &max, &min);
-
-    planet.day_temp_kelvin = high_temp;
-    planet.night_temp_kelvin = low_temp;
-    planet.max_temp_kelvin = max_temp;
-    planet.min_temp_kelvin = min_temp;
+    (soft(&hi, &max, &min), soft(&lo.max(min), &max, &min))
 }
 
 #[cfg(test)]
@@ -424,8 +398,7 @@ mod tests {
         planet.surface_pressure_bar = 1.0;
         let mut day_and_night = |hours: f64| {
             planet.day_hours = hours;
-            get_day_night_temp_kelvin(&mut planet);
-            (planet.day_temp_kelvin, planet.night_temp_kelvin)
+            stargen_day_and_night(&planet)
         };
         let (day, night) = day_and_night(24.0);
         assert!(day > 288.0 && night < 288.0, "{} / {} K", day, night);
