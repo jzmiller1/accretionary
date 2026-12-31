@@ -454,6 +454,7 @@ impl Planetesimal {
             );
         }
 
+        spread_rings(&mut random_planet, star.age);
         finish_planet(&mut random_planet, star, rng.next_u64());
 
         random_planet
